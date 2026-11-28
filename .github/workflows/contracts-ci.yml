@@ -32,7 +32,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain (stable + wasm32-unknown-unknown)
         uses: dtolnay/rust-toolchain@stable
@@ -77,7 +77,7 @@ jobs:
     # local sandbox, so a deploy-time failure is caught before merge.
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain (stable + wasm32-unknown-unknown)
         uses: dtolnay/rust-toolchain@stable
