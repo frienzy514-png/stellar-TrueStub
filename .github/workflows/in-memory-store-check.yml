@@ -34,7 +34,7 @@ jobs:
 
       - name: Post or update advisory PR comment
         if: steps.scan.outputs.finding_count != '0'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           REPORT: ${{ steps.scan.outputs.report }}
         with:
