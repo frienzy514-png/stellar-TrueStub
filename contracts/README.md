@@ -29,14 +29,20 @@ contracts don't cover.
 contracts/
 ├── Cargo.toml                  # workspace root
 ├── contracts/
+│   ├── escrow/                 # ticket-resale escrow state machine
+│   │   ├── Cargo.toml
+│   │   ├── STATE_MACHINE.md    # documented states, transitions, and errors
+│   │   └── src/lib.rs
 │   └── hello-world/            # example contract, safe to delete once a real one lands
 │       ├── Cargo.toml
 │       └── src/lib.rs
 └── .gitignore                  # /target
 ```
 
-Add new contracts as siblings of `hello-world` under `contracts/contracts/`,
-and list each in the workspace root `Cargo.toml`'s `members`.
+The `escrow` contract enforces the state machine documented in
+[`contracts/escrow/STATE_MACHINE.md`](./contracts/escrow/STATE_MACHINE.md)
+(issue #808). Add new contracts as siblings under `contracts/contracts/`, and
+list each in the workspace root `Cargo.toml`'s `members`.
 
 ## Building and testing
 
