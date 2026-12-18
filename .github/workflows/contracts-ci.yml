@@ -9,6 +9,10 @@
 # Never add a `cargo update` step here — the lockfile pins ed25519-dalek
 # to a working 2.x version to route around an upstream soroban-env-host
 # dependency conflict. CI must verify that pin keeps working.
+#
+# The Rust toolchain is pinned to 1.91.0, the minimum supported Rust version
+# of soroban-sdk 29.0.1, so a new stable release cannot break CI. Bump it
+# together with soroban-sdk.
 
 name: Contracts CI
 
@@ -34,9 +38,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain (stable + wasm32-unknown-unknown)
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install pinned Rust toolchain (1.91.0 + wasm32-unknown-unknown)
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.91.0"
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
 
@@ -79,9 +84,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain (stable + wasm32-unknown-unknown)
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install pinned Rust toolchain (1.91.0 + wasm32-unknown-unknown)
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.91.0"
           targets: wasm32-unknown-unknown
 
       - name: Cache Cargo registry, git index, and build artifacts
