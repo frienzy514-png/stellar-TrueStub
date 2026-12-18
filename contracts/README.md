@@ -29,30 +29,39 @@ contracts don't cover.
 contracts/
 ├── Cargo.toml                  # workspace root
 ├── contracts/
+│   ├── escrow/                 # ticket-resale escrow state machine
+│   │   ├── Cargo.toml
+│   │   ├── STATE_MACHINE.md    # documented states, transitions, and errors
+│   │   └── src/lib.rs
 │   └── hello-world/            # example contract, safe to delete once a real one lands
 │       ├── Cargo.toml
 │       └── src/lib.rs
 └── .gitignore                  # /target
 ```
 
-Add new contracts as siblings of `hello-world` under `contracts/contracts/`,
-and list each in the workspace root `Cargo.toml`'s `members`.
+The `escrow` contract enforces the state machine documented in
+[`contracts/escrow/STATE_MACHINE.md`](./contracts/escrow/STATE_MACHINE.md)
+(issue #808). Add new contracts as siblings under `contracts/contracts/`, and
+list each in the workspace root `Cargo.toml`'s `members`.
 
 ## Building and testing
 
-Requires the Rust toolchain plus the `wasm32-unknown-unknown` target (and,
-for deploying, the [Soroban CLI](https://developers.stellar.org/docs/tools/developer-tools#soroban-cli)):
+Requires the Rust toolchain plus the `wasm32v1-none` target and the
+[Stellar CLI](https://developers.stellar.org/docs/tools/developer-tools#stellar-cli)
+v25.2.0+ (`soroban-sdk` 29 requires `stellar contract build` and its spec
+shaking step):
 
 ```bash
-rustup target add wasm32-unknown-unknown
+rustup target add wasm32v1-none
 
 cd contracts
-cargo test                                     # run unit tests
-cargo build --target wasm32-unknown-unknown --release   # build the .wasm
+cargo test                        # run unit tests
+stellar contract build --locked   # build the .wasm files
 ```
 
-The built contract lands at
-`target/wasm32-unknown-unknown/release/hello_world.wasm`.
+The built contracts land at
+`target/wasm32v1-none/release/hello_world.wasm` and
+`target/wasm32v1-none/release/escrow.wasm`.
 
 `Cargo.lock` is committed on purpose (standard for contract crates, unlike
 most Rust libraries) — `soroban-env-host` 22.1.3's own dependency range

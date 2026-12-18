@@ -34,10 +34,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain (stable + wasm32-unknown-unknown)
+      - name: Install Rust toolchain (stable + wasm32v1-none)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32v1-none
           components: rustfmt, clippy
 
       - name: Cache Cargo registry, git index, and build artifacts
@@ -46,6 +46,7 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
+            ~/.cargo/bin
             contracts/target
           key: contracts-${{ runner.os }}-cargo-${{ hashFiles('contracts/Cargo.lock') }}
           restore-keys: |
@@ -63,9 +64,16 @@ jobs:
         working-directory: contracts
         run: cargo test --locked
 
-      - name: Build for wasm32-unknown-unknown
+      - name: Install Stellar CLI
+        run: |
+          if ! command -v stellar >/dev/null 2>&1; then
+            cargo install --locked stellar-cli
+          fi
+          stellar --version
+
+      - name: Build contracts for wasm32
         working-directory: contracts
-        run: cargo build --locked --target wasm32-unknown-unknown --release
+        run: stellar contract build --locked
 
   smoke-deploy:
     name: Deploy and invoke hello-world on a local Soroban sandbox
@@ -79,10 +87,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain (stable + wasm32-unknown-unknown)
+      - name: Install Rust toolchain (stable + wasm32v1-none)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32v1-none
 
       - name: Cache Cargo registry, git index, and build artifacts
         uses: actions/cache@v4
@@ -103,9 +111,9 @@ jobs:
           fi
           stellar --version
 
-      - name: Build contract for wasm32-unknown-unknown
+      - name: Build contracts for wasm32
         working-directory: contracts
-        run: cargo build --locked --target wasm32-unknown-unknown --release
+        run: stellar contract build --locked
 
       - name: Start local Soroban sandbox
         run: |
@@ -134,7 +142,7 @@ jobs:
       - name: Deploy hello-world to the sandbox
         run: |
           CONTRACT_ID=$(stellar contract deploy \
-            --wasm contracts/target/wasm32-unknown-unknown/release/hello_world.wasm \
+            --wasm contracts/target/wasm32v1-none/release/hello_world.wasm \
             --source deployer --network local --alias hello)
           echo "Deployed contract: ${CONTRACT_ID}"
           test -n "${CONTRACT_ID}"
