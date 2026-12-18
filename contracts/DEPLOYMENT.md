@@ -20,14 +20,13 @@ File: `contracts/scripts/deploy-testnet.sh`, wrapping:
 
 ```bash
 soroban contract deploy \
-  --wasm target/wasm32-unknown-unknown/release/<contract>.wasm \
+  --wasm target/wasm32v1-none/release/<contract>.wasm \
   --source <funded-account-name> \
   --network testnet
 ```
 
-It should build the contract first (`cargo build --target
-wasm32-unknown-unknown --release`), then deploy, then print the resulting
-contract ID.
+It should build the contract first (`stellar contract build --locked`), then
+deploy, then print the resulting contract ID.
 
 ## Funded testnet account setup
 

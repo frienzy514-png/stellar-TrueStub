@@ -17,7 +17,7 @@
     "build": "yarn build:frontend && yarn build:backend && yarn build:contracts",
     "build:frontend": "yarn workspace @truestub/frontend build",
     "build:backend": "yarn workspace @truestub/backend build",
-    "build:contracts": "cd contracts && cargo build --target wasm32-unknown-unknown --release",
+    "build:contracts": "cd contracts && stellar contract build --locked",
     "lint": "yarn workspace @truestub/frontend lint && yarn workspace @truestub/backend lint",
     "lint:frontend": "yarn workspace @truestub/frontend lint",
     "lint:backend": "yarn workspace @truestub/backend lint",
