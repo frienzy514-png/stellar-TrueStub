@@ -28,6 +28,26 @@ This is a generic payment-escrow primitive: it moves funds between two
 parties through a milestone gate, with one designated arbiter for disputes.
 It has no concept of what's being exchanged.
 
+## Escrow listing and indexing decision
+
+**Do not add a TrueStub-owned on-chain listing index now.** The app uses
+Trustless Work's hosted escrow and its indexer already supports queries by
+signer/role and contract ID. A second index in this placeholder workspace would
+duplicate that capability, add state-maintenance risk, and serve no implemented
+custom escrow contract. Soroban contract storage is not a general-purpose
+enumerable database, so a future contract must not assume it can scan all
+escrows from storage without an explicit index.
+
+If a future TrueStub-owned escrow needs on-chain listing, first name the exact
+query patterns (for example, owner plus status), then add explicit per-owner
+and per-status index entries that are updated atomically on every create,
+release, dispute, cancellation, and ownership/status transition. Listing must
+use a deterministic cursor and a caller-supplied page size capped at a small
+contract constant; never walk an unbounded owner or global collection in one
+invocation. Define what happens when an escrow changes status between pages,
+and test empty pages, first/last pages, invalid or stale cursors, page-size
+limits, and index cleanup on every state transition before shipping the index.
+
 ## What's actually implemented in TrueStub today
 
 This matters because it's what a custom contract would need to serve, and
