@@ -102,3 +102,7 @@ State-machine errors are listed in [`STATE_MACHINE.md`](./STATE_MACHINE.md).
 - **Role setup validation** — `initialize_rejects_duplicate_roles`.
 - **State and auth together** — `invalid_transition_matrix` uses valid callers
   so state errors are still asserted independently of auth.
+- **Happy-path lifecycle** — `src/lifecycle_test.rs` (issue #809) drives an
+  escrow through create, fund, deliver, approve, dispute resolution, and
+  cancellation, asserting the single recorded authorization per call, the
+  emitted event, and the preserved escrow amount.

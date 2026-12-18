@@ -9,7 +9,9 @@
 //! adding or changing a method, role, or transition.
 #![no_std]
 
-use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, Env};
+use soroban_sdk::{
+    contract, contracterror, contractevent, contractimpl, contracttype, Address, Env,
+};
 
 /// Lifecycle states of an escrow.
 ///
@@ -86,6 +88,31 @@ enum DataKey {
     State,
 }
 
+/// Published when an escrow is created and enters `Created`.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EscrowInitialized {
+    pub seller: Address,
+    pub buyer: Address,
+    pub admin: Address,
+    pub resolver: Address,
+    pub amount: i128,
+    pub state: EscrowState,
+}
+
+/// Published on every successful state transition. `from` and `to` are topics
+/// so indexers can filter by lifecycle state; `caller` and `amount` are data.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EscrowStateChanged {
+    #[topic]
+    pub from: EscrowState,
+    #[topic]
+    pub to: EscrowState,
+    pub caller: Address,
+    pub amount: i128,
+}
+
 fn load_config(env: &Env) -> Result<EscrowConfig, Error> {
     env.storage()
         .instance()
@@ -102,6 +129,23 @@ fn load_state(env: &Env) -> Result<EscrowState, Error> {
 
 fn save_state(env: &Env, state: EscrowState) {
     env.storage().instance().set(&DataKey::State, &state);
+}
+
+/// Emit the transition event after the new state has been stored.
+fn publish_transition(
+    env: &Env,
+    from: EscrowState,
+    to: EscrowState,
+    caller: &Address,
+    amount: i128,
+) {
+    EscrowStateChanged {
+        from,
+        to,
+        caller: caller.clone(),
+        amount,
+    }
+    .publish(env);
 }
 
 /// Require `caller` to be the only allowed address and to have authorized this
@@ -169,6 +213,15 @@ impl EscrowContract {
         };
         env.storage().instance().set(&DataKey::Config, &config);
         save_state(&env, EscrowState::Created);
+        EscrowInitialized {
+            seller: config.seller,
+            buyer: config.buyer,
+            admin: config.admin,
+            resolver: config.resolver,
+            amount: config.amount,
+            state: EscrowState::Created,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -192,6 +245,7 @@ impl EscrowContract {
             return Err(Error::InvalidFundState);
         }
         save_state(&env, EscrowState::Funded);
+        publish_transition(&env, state, EscrowState::Funded, &caller, config.amount);
         Ok(())
     }
 
@@ -205,6 +259,7 @@ impl EscrowContract {
             return Err(Error::InvalidCancelState);
         }
         save_state(&env, EscrowState::Cancelled);
+        publish_transition(&env, state, EscrowState::Cancelled, &caller, config.amount);
         Ok(())
     }
 
@@ -218,6 +273,7 @@ impl EscrowContract {
             return Err(Error::InvalidDeliverState);
         }
         save_state(&env, EscrowState::Delivered);
+        publish_transition(&env, state, EscrowState::Delivered, &caller, config.amount);
         Ok(())
     }
 
@@ -231,6 +287,7 @@ impl EscrowContract {
             return Err(Error::InvalidApproveState);
         }
         save_state(&env, EscrowState::Completed);
+        publish_transition(&env, state, EscrowState::Completed, &caller, config.amount);
         Ok(())
     }
 
@@ -245,6 +302,7 @@ impl EscrowContract {
             return Err(Error::InvalidDisputeState);
         }
         save_state(&env, EscrowState::Disputed);
+        publish_transition(&env, state, EscrowState::Disputed, &caller, config.amount);
         Ok(())
     }
 
@@ -262,17 +320,19 @@ impl EscrowContract {
         if state != EscrowState::Disputed {
             return Err(Error::InvalidResolveState);
         }
-        save_state(
-            &env,
-            if release_to_seller {
-                EscrowState::Resolved
-            } else {
-                EscrowState::Refunded
-            },
-        );
+        let next_state = if release_to_seller {
+            EscrowState::Resolved
+        } else {
+            EscrowState::Refunded
+        };
+        save_state(&env, next_state);
+        publish_transition(&env, state, next_state, &caller, config.amount);
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod lifecycle_test;
 
 #[cfg(test)]
 mod test {

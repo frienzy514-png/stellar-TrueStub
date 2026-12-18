@@ -76,9 +76,26 @@ Other errors:
 | `NotInitialized`     | 2    | Any method that reads state/config before `initialize` |
 | `InvalidAmount`      | 3    | `initialize` called with `amount <= 0`                 |
 
+## Events
+
+Every successful call publishes a contract event:
+
+| Event                | When                                  | Topics        | Data                                  |
+| -------------------- | ------------------------------------- | ------------- | ------------------------------------- |
+| `EscrowInitialized`  | `initialize` succeeds                 | none          | `seller`, `buyer`, `admin`, `resolver`, `amount`, `state` |
+| `EscrowStateChanged` | Any successful state transition       | `from`, `to`  | `caller`, `amount`                    |
+
+Failed calls publish no event, so consumers only see committed transitions.
+
 ## Test coverage
 
 `src/lib.rs` contains `invalid_transition_matrix`, which runs every state
 against every mutating method (56 state/operation pairs, counting both
 `resolve_dispute` outcomes) and asserts either the exact allowed next state or
 the exact operation-specific error plus an unchanged state.
+
+`src/lifecycle_test.rs` (issue #809) covers the full happy path with fixed
+Stellar addresses and a realistic USDC ticket price: create -> fund -> deliver
+-> approve/complete, dispute -> release to seller, and cancel before funding.
+Each step asserts the new state, the unchanged escrow amount, the recorded
+authorization entry, and the emitted event.
