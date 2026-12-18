@@ -79,6 +79,47 @@ version of this doc might reverse the recommendation:
   workspace exists and should be tested in CI regardless. See
   `contracts/CI.md`.
 
+## Upgrade and migration strategy for a future custom contract
+
+There is no TrueStub-owned escrow contract or escrow state to upgrade today.
+Trustless Work owns and operates the hosted contracts used by the app; TrueStub
+does not have authority to replace their WASM or migrate their ledger state.
+This section is a design constraint for any future TrueStub contract, not a
+claim that the current placeholder supports production upgrades.
+
+If a custom contract is introduced, prefer a controlled in-place WASM upgrade
+for compatible changes, rather than moving live escrows to a new contract by
+default. The upgrade entry point must be explicit and restricted to a dedicated
+upgrade administrator, require authorization, and accept only a previously
+reviewed WASM hash. Release artifacts and hashes should be recorded per network.
+The current placeholder has no upgrade entry point, administrator, or deployed
+state; those must be designed before the first production deployment.
+
+Replacing WASM does not perform an application-level schema migration. A new
+version must preserve existing storage keys, value types, and escrow invariants,
+or implement a deliberate migration. For a breaking schema change:
+
+1. Add a stored schema version and document the old and new layouts.
+2. Keep reads compatible with the old layout while migrating, and make each
+   migration step idempotent and bounded in work.
+3. If migration cannot fit in one transaction, gate affected writes and expose
+   an authorized, resumable batch operation with a cursor and progress event.
+4. Verify migrated escrow owners, token addresses, balances/amounts, lifecycle
+   status, and authorization roles before enabling normal writes again.
+5. Preserve a tested forward-recovery plan. Reverting WASM is safe only while
+   the new code has not written state the old code cannot interpret; never
+   assume a code rollback also reverses ledger-storage changes.
+
+Security review must cover administrator key custody/rotation, authorization
+checks on every upgrade and migration call, replay/duplicate migration
+protection, bounded resource use, and the exact WASM hash authorized for each
+network. Consider multisignature or other governed control for production
+upgrades. Any migration that can affect escrow custody requires an independent
+review and a test plan that proves funds remain attributable to the same
+beneficiaries and release conditions. Until these controls exist, the explicit
+decision is not to support upgrades or migrations for a TrueStub-owned escrow
+contract.
+
 ## Revisit when
 
 Revisit this recommendation once tickets have a concrete ownership
