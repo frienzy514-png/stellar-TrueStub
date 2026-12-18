@@ -1,63 +1,133 @@
-# Testnet deployment plan for contracts/
+# Testnet deployment flow for `contracts/`
 
-Tracking issue: #29. This is a planning document only — no script exists
-yet, and there is currently nothing real to deploy.
+Tracking issue: #821 (supersedes the original plan in #29).
 
-## Status: blocked
+## Status: documented, execution blocked
 
-`contracts/DESIGN.md` (#27) recommends staying on Trustless Work's hosted
-escrow rather than writing a custom Soroban contract, given the app has no
-ticket-ownership model or resale-specific logic for one to encode yet. That
-leaves only the `hello-world` placeholder in `contracts/contracts/`, which
-is explicitly not meant to ship (see #30). There's nothing worth deploying
-to testnet until a real contract lands.
+There is not yet a TrueStub-owned escrow contract. `hello-world` is only a
+workspace placeholder and is not meant to ship; the deployment script refuses
+to deploy it. The flow below is ready to use after a real contract is added to
+`contracts/contracts/`, listed in the workspace `Cargo.toml`, and given a
+reviewed testnet interface. Until then, do not deploy the placeholder as a
+product contract.
 
-This document captures the plan to execute once that changes.
+The hosted Trustless Work contracts used by the application are not deployed
+from this workspace and are outside this procedure.
 
-## Planned deploy script
+## Prerequisites and network configuration
 
-File: `contracts/scripts/deploy-testnet.sh`, wrapping:
+Install a stable Rust toolchain, add the Wasm target, and install the Stellar
+CLI (`stellar`). From the repository root:
 
 ```bash
-soroban contract deploy \
-  --wasm target/wasm32-unknown-unknown/release/<contract>.wasm \
-  --source <funded-account-name> \
+rustup target add wasm32-unknown-unknown
+```
+
+Configure a CLI network alias for Stellar Testnet. These values are the
+Soroban RPC endpoint and testnet passphrase; use the CLI's current network
+configuration command if its syntax differs from your installed version:
+
+```bash
+stellar network add --global testnet \
+  --rpc-url https://soroban-testnet.stellar.org \
+  --network-passphrase 'Test SDF Network ; September 2015'
+```
+
+Create and fund a testnet identity. Funding uses Friendbot and is for test
+assets only:
+
+```bash
+stellar keys generate testnet-deployer --network testnet
+stellar keys fund testnet-deployer --network testnet
+```
+
+Required deployment values:
+
+| Value | Meaning |
+| --- | --- |
+| `CONTRACT_PACKAGE` | Cargo package name for the real contract workspace member. |
+| `CONTRACT_WASM` | Path to that package's release `.wasm`, relative to the repository root or absolute. |
+| `SOURCE_ACCOUNT` | Stellar CLI identity alias for a funded testnet account authorized to deploy. |
+| Network alias `testnet` | Must resolve to the Testnet RPC endpoint and passphrase above. |
+
+The script never accepts a production network argument: it always passes
+`--network testnet`. It prints the deploy CLI result, including the contract ID;
+record that ID with the matching network and WASM hash.
+
+## Repeatable build and deploy
+
+Once a real package exists, choose its Cargo package name and the artifact path
+produced by the workspace build. Run this from the repository root:
+
+```bash
+export CONTRACT_PACKAGE='your-real-contract-package'
+export CONTRACT_WASM='contracts/target/wasm32-unknown-unknown/release/your_real_contract_package.wasm'
+export SOURCE_ACCOUNT='testnet-deployer'
+./contracts/scripts/deploy-testnet.sh
+```
+
+The script runs the equivalent of this build command before deploying:
+
+```bash
+cargo build \
+  --manifest-path contracts/Cargo.toml \
+  --package "$CONTRACT_PACKAGE" \
+  --target wasm32-unknown-unknown \
+  --release
+```
+
+It then runs:
+
+```bash
+stellar contract deploy \
+  --wasm "$CONTRACT_WASM" \
+  --source "$SOURCE_ACCOUNT" \
   --network testnet
 ```
 
-It should build the contract first (`cargo build --target
-wasm32-unknown-unknown --release`), then deploy, then print the resulting
-contract ID.
+The package and artifact names above are examples only; replace them with the
+real workspace member and its actual output path. The script checks that the
+artifact exists and deliberately exits before deployment if
+`CONTRACT_PACKAGE=hello-world`.
 
-## Funded testnet account setup
+## Invoke the deployed contract
 
-1. Generate a keypair: `soroban keys generate <name> --network testnet`
-2. Fund it via Friendbot: `soroban keys fund <name> --network testnet`
-   (or `curl "https://friendbot.stellar.org/?addr=<public-key>"`)
+Set the contract ID returned by the deploy command and invoke a function from
+the actual contract's interface. Replace the example method and argument flags
+with that contract's generated CLI interface:
 
-## Wiring the contract ID into the app
+```bash
+export CONTRACT_ID='C...'
+stellar contract invoke \
+  --id "$CONTRACT_ID" \
+  --source "$SOURCE_ACCOUNT" \
+  --network testnet \
+  -- <contract-method> --<argument> <value>
+```
 
-Once deployed, the contract ID needs to reach the parts of the app that call
-it, following the existing pattern for the Trustless Work SDK config
-(`apps/frontend/src/lib/trustless-work/config.ts`, which reads
-`NEXT_PUBLIC_API_KEY` / `NEXT_PUBLIC_TRUSTLESS_*` env vars):
+For CLI syntax illustration only, the current placeholder's `hello(to: Symbol)`
+method can be called like this if someone has independently deployed that
+non-production example:
 
-- Add it as an env var (e.g. `NEXT_PUBLIC_<CONTRACT_NAME>_CONTRACT_ID`) in
-  `apps/frontend`'s env config, documented alongside the existing
-  `NEXT_PUBLIC_TRUSTLESS_*` vars in
-  `apps/frontend/src/lib/trustless-work/README.md`.
-- If `apps/backend` ends up calling the contract directly (it currently has
-  no such logic — see `apps/backend/src/config/env.ts`), add the equivalent
-  var there too.
+```bash
+stellar contract invoke \
+  --id "$CONTRACT_ID" \
+  --source "$SOURCE_ACCOUNT" \
+  --network testnet \
+  -- hello --to World
+```
 
-## Acceptance criteria (from #29)
+Do not use this placeholder invocation as evidence that an escrow has been
+deployed or is integrated with the application.
 
-- A contract in `contracts/contracts/*` can be deployed to testnet with one
-  documented command.
-- This doc explains how the resulting contract ID gets wired into the rest
-  of the app (see above).
+## Remaining blockers
 
-## Unblocking this
-
-Revisit once `contracts/DESIGN.md` is updated to recommend a specific
-custom contract and that contract exists under `contracts/contracts/`.
+- A real TrueStub escrow contract and its reviewed interface must exist.
+- Its package must be added to the `contracts/` workspace, with a documented
+  artifact path and test coverage.
+- The contract's upgrade administrator, initialization inputs, token/address
+  configuration, and security review must be settled before deployment.
+- The app currently calls Trustless Work's hosted contracts; no deployed
+  contract ID is wired into `apps/frontend` or `apps/backend`.
+- Testnet deployment and invocation still require a funded test identity and
+  a compatible Stellar CLI; no live deployment was made as part of this change.
