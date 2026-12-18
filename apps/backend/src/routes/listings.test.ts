@@ -33,14 +33,24 @@ jest.mock('../services/listing-deletion.service', () => ({
   cleanupListingDependentDocuments: jest.fn(),
 }));
 
+jest.mock('../services/listings.service', () => ({
+  listListings: jest.fn(),
+  createListing: jest.fn(),
+  updateListing: jest.fn(),
+}));
+
 import { firebaseAuth } from '../lib/firebase-admin';
 import { HasuraService } from '../services/hasura.service';
 import { cleanupListingDependentDocuments } from '../services/listing-deletion.service';
+import { listListings, createListing, updateListing } from '../services/listings.service';
 import { listingsRouter } from './listings';
 
 const mockedVerify = firebaseAuth.verifyIdToken as jest.Mock;
 const mockedDeleteListing = HasuraService.deleteTicketListing as jest.Mock;
 const mockedCleanupListing = cleanupListingDependentDocuments as jest.Mock;
+const mockedListListings = listListings as jest.Mock;
+const mockedCreateListing = createListing as jest.Mock;
+const mockedUpdateListing = updateListing as jest.Mock;
 
 // ── App factory ─────────────────────────────────────────────────────────────
 
@@ -206,5 +216,149 @@ describe('listings route (HTTP layer) — authenticated', () => {
       .send({});
 
     expect(res.status).toBe(400);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Pagination (issue #769)
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('listings route (HTTP layer) — GET / pagination', () => {
+  let app: express.Express;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    app = buildApp();
+  });
+
+  it('applies default pagination when no params are provided', async () => {
+    mockedListListings.mockResolvedValue({
+      items: [{ id: 'l1' }, { id: 'l2' }],
+      nextCursor: 'cursor-2',
+      total: 10,
+    });
+
+    const res = await request(app).get('/api/listings');
+
+    expect(res.status).toBe(200);
+    expect(mockedListListings).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: 20 }),
+    );
+    expect(res.body).toMatchObject({
+      items: [{ id: 'l1' }, { id: 'l2' }],
+      pagination: {
+        limit: 20,
+        nextCursor: 'cursor-2',
+        total: 10,
+        hasMore: true,
+      },
+    });
+  });
+
+  it('honours an explicit limit and cursor', async () => {
+    mockedListListings.mockResolvedValue({
+      items: [{ id: 'l3' }],
+      nextCursor: null,
+      total: 10,
+    });
+
+    const res = await request(app).get('/api/listings?limit=5&cursor=cursor-2');
+
+    expect(res.status).toBe(200);
+    expect(mockedListListings).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: 5, cursor: 'cursor-2' }),
+    );
+    expect(res.body.pagination).toMatchObject({
+      limit: 5,
+      nextCursor: null,
+      hasMore: false,
+    });
+  });
+
+  it('clamps limit to the maximum allowed value', async () => {
+    mockedListListings.mockResolvedValue({ items: [], nextCursor: null, total: 0 });
+
+    const res = await request(app).get('/api/listings?limit=5000');
+
+    expect(res.status).toBe(200);
+    expect(mockedListListings).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: 100 }),
+    );
+    expect(res.body.pagination.limit).toBe(100);
+  });
+
+  it('returns 400 with a structured error for invalid limit', async () => {
+    const res = await request(app).get('/api/listings?limit=abc');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatchObject({
+      code: expect.any(String),
+      message: expect.any(String),
+    });
+    expect(mockedListListings).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 with a structured error for a non-positive limit', async () => {
+    const res = await request(app).get('/api/listings?limit=0');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatchObject({
+      code: expect.any(String),
+      message: expect.any(String),
+    });
+    expect(mockedListListings).not.toHaveBeenCalled();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Request validation (issue #770)
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('listings route (HTTP layer) — request validation', () => {
+  let app: express.Express;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    stubAuth();
+    app = buildApp();
+  });
+
+  it('returns a structured 400 error for an invalid create payload', async () => {
+    const res = await request(app)
+      .post('/api/listings')
+      .set('Authorization', VALID_TOKEN)
+      .send({ eventName: '', price: -5 });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatchObject({
+      code: expect.any(String),
+      message: expect.any(String),
+    });
+    expect(mockedCreateListing).not.toHaveBeenCalled();
+  });
+
+  it('returns a structured 400 error for an invalid update payload', async () => {
+    const res = await request(app)
+      .patch('/api/listings/l1')
+      .set('Authorization', VALID_TOKEN)
+      .send({ price: 'not-a-number' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatchObject({
+      code: expect.any(String),
+      message: expect.any(String),
+    });
+    expect(mockedUpdateListing).not.toHaveBeenCalled();
+  });
+
+  it('returns a structured 400 error for invalid query params', async () => {
+    const res = await request(app).get('/api/listings?limit=not-a-number&cursor=');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatchObject({
+      code: expect.any(String),
+      message: expect.any(String),
+    });
+    expect(mockedListListings).not.toHaveBeenCalled();
   });
 });

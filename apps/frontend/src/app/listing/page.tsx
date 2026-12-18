@@ -151,12 +151,18 @@ export default function RoomPage() {
       </div>
 
       {/* Main content */}
-      <h1 className="px-4 md:px-6 text-2xl font-bold my-4 lg:mb-6">
+      <h1
+        data-testid="listing-detail-title"
+        className="px-4 md:px-6 text-2xl font-bold my-4 lg:mb-6"
+      >
         Room Gallery
       </h1>
 
       {/* 1. Photo Gallery Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-8">
+      <div
+        data-testid="listing-detail-gallery"
+        className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-8"
+      >
         {/* Main Room Photos */}
         <div className="lg:col-span-8 space-y-6 px-2 md:px-6">
           <EventPhotos />
@@ -169,7 +175,10 @@ export default function RoomPage() {
       </div>
 
       {/* 2. Room Information Section */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
+      <div
+        data-testid="listing-detail-info"
+        className="grid grid-cols-1 xl:grid-cols-3 gap-8"
+      >
         {/* Main content - Room Details */}
         <div className="xl:col-span-2 space-y-8">
           {/* Room Basic Details */}
@@ -193,7 +202,7 @@ export default function RoomPage() {
         </div>
 
         {/* Sidebar - Booking Card */}
-        <div className="xl:col-span-1">
+        <div data-testid="listing-detail-booking" className="xl:col-span-1">
           <div className="hidden xl:block sticky top-24">
             <div className="lg:col-span-4">
               {purchaseData ? (
@@ -228,6 +237,7 @@ export default function RoomPage() {
           initialImageIndex={selectedImageIndex}
         /> */}
       <MobilePurchaseCard
+        data-testid="listing-detail-mobile-purchase"
         isOpen={mobileBookingOpen}
         onClose={() => setMobileBookingOpen(false)}
       />
