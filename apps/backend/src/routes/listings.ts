@@ -9,6 +9,72 @@ import { cleanupListingDependentDocuments } from "../services/listing-deletion.s
 
 export const listingsRouter = Router();
 
+const DEFAULT_PAGE_LIMIT = 20;
+const MAX_PAGE_LIMIT = 100;
+
+const listListingsQuerySchema = z.object({
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_PAGE_LIMIT)
+    .default(DEFAULT_PAGE_LIMIT),
+  cursor: z.string().min(1).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/listings",
+  summary: "List listings with pagination",
+  request: { query: listListingsQuerySchema },
+});
+
+listingsRouter.get("/", async (req, res, next) => {
+  const parsed = listListingsQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: "Invalid listing query parameters",
+      details: parsed.error.flatten(),
+    });
+  }
+
+  const { limit, cursor, page } = parsed.data;
+
+  try {
+    const result = await HasuraService.listTicketListings({
+      limit,
+      cursor,
+      page,
+    });
+
+    const items = Array.isArray(result?.items) ? result.items : [];
+    const hasMore =
+      typeof result?.hasMore === "boolean"
+        ? result.hasMore
+        : items.length === limit;
+    const nextCursor =
+      result?.nextCursor ??
+      (hasMore && items.length > 0
+        ? String((items[items.length - 1] as { id?: string | number })?.id ?? "")
+        : null);
+
+    return res.json({
+      listings: items,
+      pagination: {
+        limit,
+        cursor: cursor ?? null,
+        page: page ?? null,
+        hasMore,
+        nextCursor: nextCursor || null,
+        total: typeof result?.total === "number" ? result.total : undefined,
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 // Auth for write methods (POST/PATCH/DELETE) is enforced in the route file
 // itself (matching the users.ts pattern) rather than being applied as
 // mount-time middleware in index.ts (issue #369).
@@ -90,11 +156,13 @@ const updateListingSchema = z.object({
   status: z.string().optional(),
 });
 
+const listingIdParamsSchema = z.object({ id: z.string().min(1) });
+
 registerRoute({
   method: "patch",
   path: "/api/listings/{id}",
   summary: "Update a listing and notify watchers",
-  request: { params: z.object({ id: z.string() }), body: updateListingSchema },
+  request: { params: listingIdParamsSchema, body: updateListingSchema },
 });
 
 // #406 — escrow states that lock a listing's price/terms. Once a buyer has
@@ -123,6 +191,13 @@ async function findLockingEscrow(listingId: string) {
 // #189 — price change / about-to-sell notifies watchers of the listing.
 // #406 — reject price/terms edits while an escrow is active or completed.
 listingsRouter.patch("/:id", async (req, res, next) => {
+  const parsedParams = listingIdParamsSchema.safeParse(req.params);
+  if (!parsedParams.success) {
+    return res.status(400).json({
+      error: "Invalid listing id",
+      details: parsedParams.error.flatten(),
+    });
+  }
   const parsed = updateListingSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: "Invalid listing update", details: parsed.error.flatten() });
@@ -157,7 +232,10 @@ registerRoute({
 listingsRouter.delete("/:id", async (req, res, next) => {
   const parsedId = z.coerce.number().int().positive().safeParse(req.params.id);
   if (!parsedId.success) {
-    return res.status(400).json({ error: "Invalid listing id" });
+    return res.status(400).json({
+      error: "Invalid listing id",
+      details: parsedId.error.flatten(),
+    });
   }
 
   const user = res.locals.user as { uid?: string } | undefined;
