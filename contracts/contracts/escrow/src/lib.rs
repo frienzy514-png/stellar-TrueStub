@@ -1,13 +1,12 @@
-//! Ticket-resale escrow state machine.
+//! Ticket-resale escrow state machine with explicit role authorization.
 //!
-//! This contract models the lifecycle of a single ticket-resale escrow and
-//! rejects every transition that is not valid from the current state. Every
-//! rejection returns a specific [`Error`] variant so callers can tell which
-//! operation was attempted in the wrong state.
+//! The contract enforces two independent checks on every mutating entry point:
+//! the caller is authorized for that operation (see `AUTHORIZATION.md`), and
+//! the operation is valid from the current escrow state (see
+//! `STATE_MACHINE.md`). Every rejection returns a specific [`Error`] variant.
 //!
-//! The full transition table is documented in `STATE_MACHINE.md`. Keep the
-//! documentation, the checks in this file, and the transition-matrix tests in
-//! sync when adding or changing a transition.
+//! Keep the documentation, the checks in this file, and the tests in sync when
+//! adding or changing a method, role, or transition.
 #![no_std]
 
 use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, Env};
@@ -40,7 +39,8 @@ pub enum EscrowState {
 /// Errors returned by the escrow contract.
 ///
 /// Transition errors name the operation that failed so callers do not have to
-/// infer which state check rejected them.
+/// infer which state check rejected them. `Unauthorized` is returned when the
+/// caller is not the role allowed to invoke the operation.
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
@@ -63,6 +63,10 @@ pub enum Error {
     InvalidDisputeState = 8,
     /// `resolve_dispute` is only valid from `Disputed`.
     InvalidResolveState = 9,
+    /// The caller is not the role allowed to invoke this operation.
+    Unauthorized = 10,
+    /// Seller, buyer, admin, and resolver must be four distinct addresses.
+    DuplicateRole = 11,
 }
 
 /// Immutable parties and amount for an escrow.
@@ -100,6 +104,26 @@ fn save_state(env: &Env, state: EscrowState) {
     env.storage().instance().set(&DataKey::State, &state);
 }
 
+/// Require `caller` to be the only allowed address and to have authorized this
+/// contract invocation.
+fn require_exact_role(caller: &Address, allowed: &Address) -> Result<(), Error> {
+    if caller != allowed {
+        return Err(Error::Unauthorized);
+    }
+    caller.require_auth();
+    Ok(())
+}
+
+/// Require `caller` to be one of the two allowed addresses and to have
+/// authorized this contract invocation.
+fn require_either_role(caller: &Address, first: &Address, second: &Address) -> Result<(), Error> {
+    if caller != first && caller != second {
+        return Err(Error::Unauthorized);
+    }
+    caller.require_auth();
+    Ok(())
+}
+
 #[contract]
 pub struct EscrowContract;
 
@@ -107,8 +131,9 @@ pub struct EscrowContract;
 impl EscrowContract {
     /// Create a new escrow in the [`EscrowState::Created`] state.
     ///
-    /// `amount` is the escrow amount in the smallest unit of the asset. It must
-    /// be strictly positive.
+    /// The `seller` must authorize the call. All four parties must be distinct
+    /// addresses. `amount` is the escrow amount in the smallest unit of the
+    /// asset and must be strictly positive.
     pub fn initialize(
         env: Env,
         seller: Address,
@@ -123,6 +148,17 @@ impl EscrowContract {
         if amount <= 0 {
             return Err(Error::InvalidAmount);
         }
+        if seller == buyer
+            || seller == admin
+            || seller == resolver
+            || buyer == admin
+            || buyer == resolver
+            || admin == resolver
+        {
+            return Err(Error::DuplicateRole);
+        }
+
+        seller.require_auth();
 
         let config = EscrowConfig {
             seller,
@@ -136,18 +172,21 @@ impl EscrowContract {
         Ok(())
     }
 
-    /// Return the immutable escrow configuration.
+    /// Return the immutable escrow configuration. Public view, no auth.
     pub fn get_config(env: Env) -> Result<EscrowConfig, Error> {
         load_config(&env)
     }
 
-    /// Return the current escrow state.
+    /// Return the current escrow state. Public view, no auth.
     pub fn get_state(env: Env) -> Result<EscrowState, Error> {
         load_state(&env)
     }
 
-    /// Move `Created` -> `Funded`.
-    pub fn fund(env: Env) -> Result<(), Error> {
+    /// Move `Created` -> `Funded`. Only the buyer may call this.
+    pub fn fund(env: Env, caller: Address) -> Result<(), Error> {
+        let config = load_config(&env)?;
+        require_exact_role(&caller, &config.buyer)?;
+
         let state = load_state(&env)?;
         if state != EscrowState::Created {
             return Err(Error::InvalidFundState);
@@ -156,8 +195,11 @@ impl EscrowContract {
         Ok(())
     }
 
-    /// Move `Created` -> `Cancelled`.
-    pub fn cancel(env: Env) -> Result<(), Error> {
+    /// Move `Created` -> `Cancelled`. The seller or admin may call this.
+    pub fn cancel(env: Env, caller: Address) -> Result<(), Error> {
+        let config = load_config(&env)?;
+        require_either_role(&caller, &config.seller, &config.admin)?;
+
         let state = load_state(&env)?;
         if state != EscrowState::Created {
             return Err(Error::InvalidCancelState);
@@ -166,8 +208,11 @@ impl EscrowContract {
         Ok(())
     }
 
-    /// Move `Funded` -> `Delivered`.
-    pub fn mark_delivered(env: Env) -> Result<(), Error> {
+    /// Move `Funded` -> `Delivered`. Only the seller may call this.
+    pub fn mark_delivered(env: Env, caller: Address) -> Result<(), Error> {
+        let config = load_config(&env)?;
+        require_exact_role(&caller, &config.seller)?;
+
         let state = load_state(&env)?;
         if state != EscrowState::Funded {
             return Err(Error::InvalidDeliverState);
@@ -176,8 +221,11 @@ impl EscrowContract {
         Ok(())
     }
 
-    /// Move `Delivered` -> `Completed`.
-    pub fn approve(env: Env) -> Result<(), Error> {
+    /// Move `Delivered` -> `Completed`. Only the buyer may call this.
+    pub fn approve(env: Env, caller: Address) -> Result<(), Error> {
+        let config = load_config(&env)?;
+        require_exact_role(&caller, &config.buyer)?;
+
         let state = load_state(&env)?;
         if state != EscrowState::Delivered {
             return Err(Error::InvalidApproveState);
@@ -186,8 +234,12 @@ impl EscrowContract {
         Ok(())
     }
 
-    /// Move `Funded` or `Delivered` -> `Disputed`.
-    pub fn raise_dispute(env: Env) -> Result<(), Error> {
+    /// Move `Funded` or `Delivered` -> `Disputed`. The buyer or seller may
+    /// call this.
+    pub fn raise_dispute(env: Env, caller: Address) -> Result<(), Error> {
+        let config = load_config(&env)?;
+        require_either_role(&caller, &config.buyer, &config.seller)?;
+
         let state = load_state(&env)?;
         if state != EscrowState::Funded && state != EscrowState::Delivered {
             return Err(Error::InvalidDisputeState);
@@ -197,8 +249,15 @@ impl EscrowContract {
     }
 
     /// Move `Disputed` -> `Resolved` (release to seller) or `Refunded` (return
-    /// to buyer).
-    pub fn resolve_dispute(env: Env, release_to_seller: bool) -> Result<(), Error> {
+    /// to buyer). Only the resolver may call this.
+    pub fn resolve_dispute(
+        env: Env,
+        caller: Address,
+        release_to_seller: bool,
+    ) -> Result<(), Error> {
+        let config = load_config(&env)?;
+        require_exact_role(&caller, &config.resolver)?;
+
         let state = load_state(&env)?;
         if state != EscrowState::Disputed {
             return Err(Error::InvalidResolveState);
@@ -232,60 +291,77 @@ mod test {
         EscrowState::Cancelled,
     ];
 
-    fn new_client(env: &Env, amount: i128) -> EscrowContractClient<'_> {
+    struct Parties {
+        seller: Address,
+        buyer: Address,
+        admin: Address,
+        resolver: Address,
+    }
+
+    fn new_client(env: &Env, amount: i128) -> (EscrowContractClient<'_>, Parties) {
+        env.mock_all_auths();
         let contract_id = env.register(EscrowContract, ());
         let client = EscrowContractClient::new(env, &contract_id);
-        let seller = Address::generate(env);
-        let buyer = Address::generate(env);
-        let admin = Address::generate(env);
-        let resolver = Address::generate(env);
-        client.initialize(&seller, &buyer, &admin, &resolver, &amount);
-        client
+        let parties = Parties {
+            seller: Address::generate(env),
+            buyer: Address::generate(env),
+            admin: Address::generate(env),
+            resolver: Address::generate(env),
+        };
+        client.initialize(
+            &parties.seller,
+            &parties.buyer,
+            &parties.admin,
+            &parties.resolver,
+            &amount,
+        );
+        (client, parties)
     }
 
     /// Create an escrow and drive it through valid transitions until it
     /// reaches `state`.
-    fn client_at(env: &Env, state: EscrowState) -> EscrowContractClient<'_> {
-        let client = new_client(env, 1_000);
+    fn client_at(env: &Env, state: EscrowState) -> (EscrowContractClient<'_>, Parties) {
+        let (client, parties) = new_client(env, 1_000);
         match state {
             EscrowState::Created => {}
             EscrowState::Funded => {
-                client.fund();
+                client.fund(&parties.buyer);
             }
             EscrowState::Delivered => {
-                client.fund();
-                client.mark_delivered();
+                client.fund(&parties.buyer);
+                client.mark_delivered(&parties.seller);
             }
             EscrowState::Completed => {
-                client.fund();
-                client.mark_delivered();
-                client.approve();
+                client.fund(&parties.buyer);
+                client.mark_delivered(&parties.seller);
+                client.approve(&parties.buyer);
             }
             EscrowState::Disputed => {
-                client.fund();
-                client.raise_dispute();
+                client.fund(&parties.buyer);
+                client.raise_dispute(&parties.buyer);
             }
             EscrowState::Resolved => {
-                client.fund();
-                client.raise_dispute();
-                client.resolve_dispute(&true);
+                client.fund(&parties.buyer);
+                client.raise_dispute(&parties.buyer);
+                client.resolve_dispute(&parties.resolver, &true);
             }
             EscrowState::Refunded => {
-                client.fund();
-                client.raise_dispute();
-                client.resolve_dispute(&false);
+                client.fund(&parties.buyer);
+                client.raise_dispute(&parties.buyer);
+                client.resolve_dispute(&parties.resolver, &false);
             }
             EscrowState::Cancelled => {
-                client.cancel();
+                client.cancel(&parties.seller);
             }
         }
         assert_eq!(client.get_state(), state);
-        client
+        (client, parties)
     }
 
     #[test]
     fn initialize_sets_created_state_and_config() {
         let env = Env::default();
+        env.mock_all_auths();
         let contract_id = env.register(EscrowContract, ());
         let client = EscrowContractClient::new(&env, &contract_id);
 
@@ -308,10 +384,10 @@ mod test {
     #[test]
     fn initialize_rejects_second_call() {
         let env = Env::default();
-        let client = new_client(&env, 1_000);
+        let (client, parties) = new_client(&env, 1_000);
         let other = Address::generate(&env);
 
-        let result = client.try_initialize(&other, &other, &other, &other, &500);
+        let result = client.try_initialize(&other, &other, &parties.admin, &parties.resolver, &500);
         assert_eq!(result, Err(Ok(Error::AlreadyInitialized)));
         assert_eq!(client.get_state(), EscrowState::Created);
     }
@@ -320,6 +396,7 @@ mod test {
     fn initialize_rejects_non_positive_amount() {
         for amount in [0_i128, -1] {
             let env = Env::default();
+            env.mock_all_auths();
             let contract_id = env.register(EscrowContract, ());
             let client = EscrowContractClient::new(&env, &contract_id);
             let seller = Address::generate(&env);
@@ -333,20 +410,77 @@ mod test {
     }
 
     #[test]
-    fn methods_require_initialization() {
+    fn initialize_rejects_duplicate_roles() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let contract_id = env.register(EscrowContract, ());
+        let client = EscrowContractClient::new(&env, &contract_id);
+        let a = Address::generate(&env);
+        let b = Address::generate(&env);
+        let c = Address::generate(&env);
+
+        // seller == buyer
+        assert_eq!(
+            client.try_initialize(&a, &a, &b, &c, &1_000),
+            Err(Ok(Error::DuplicateRole))
+        );
+        // seller == admin
+        assert_eq!(
+            client.try_initialize(&a, &b, &a, &c, &1_000),
+            Err(Ok(Error::DuplicateRole))
+        );
+        // buyer == resolver
+        assert_eq!(
+            client.try_initialize(&a, &b, &c, &b, &1_000),
+            Err(Ok(Error::DuplicateRole))
+        );
+        // admin == resolver
+        assert_eq!(
+            client.try_initialize(&a, &b, &c, &c, &1_000),
+            Err(Ok(Error::DuplicateRole))
+        );
+        assert_eq!(client.try_get_state(), Err(Ok(Error::NotInitialized)));
+    }
+
+    #[test]
+    fn initialize_requires_seller_authorization() {
         let env = Env::default();
         let contract_id = env.register(EscrowContract, ());
         let client = EscrowContractClient::new(&env, &contract_id);
+        let seller = Address::generate(&env);
+        let buyer = Address::generate(&env);
+        let admin = Address::generate(&env);
+        let resolver = Address::generate(&env);
+
+        // No auth mocked: require_auth on the seller fails.
+        let result = client.try_initialize(&seller, &buyer, &admin, &resolver, &1_000);
+        assert!(result.is_err());
+        assert_eq!(client.try_get_state(), Err(Ok(Error::NotInitialized)));
+    }
+
+    #[test]
+    fn methods_require_initialization() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let contract_id = env.register(EscrowContract, ());
+        let client = EscrowContractClient::new(&env, &contract_id);
+        let caller = Address::generate(&env);
 
         assert_eq!(client.try_get_state(), Err(Ok(Error::NotInitialized)));
         assert_eq!(client.try_get_config(), Err(Ok(Error::NotInitialized)));
-        assert_eq!(client.try_fund(), Err(Ok(Error::NotInitialized)));
-        assert_eq!(client.try_cancel(), Err(Ok(Error::NotInitialized)));
-        assert_eq!(client.try_mark_delivered(), Err(Ok(Error::NotInitialized)));
-        assert_eq!(client.try_approve(), Err(Ok(Error::NotInitialized)));
-        assert_eq!(client.try_raise_dispute(), Err(Ok(Error::NotInitialized)));
+        assert_eq!(client.try_fund(&caller), Err(Ok(Error::NotInitialized)));
+        assert_eq!(client.try_cancel(&caller), Err(Ok(Error::NotInitialized)));
         assert_eq!(
-            client.try_resolve_dispute(&true),
+            client.try_mark_delivered(&caller),
+            Err(Ok(Error::NotInitialized))
+        );
+        assert_eq!(client.try_approve(&caller), Err(Ok(Error::NotInitialized)));
+        assert_eq!(
+            client.try_raise_dispute(&caller),
+            Err(Ok(Error::NotInitialized))
+        );
+        assert_eq!(
+            client.try_resolve_dispute(&caller, &true),
             Err(Ok(Error::NotInitialized))
         );
     }
@@ -354,48 +488,55 @@ mod test {
     #[test]
     fn happy_path_release_to_seller() {
         let env = Env::default();
-        let client = new_client(&env, 1_000);
+        let (client, parties) = new_client(&env, 1_000);
 
-        client.fund();
+        client.fund(&parties.buyer);
         assert_eq!(client.get_state(), EscrowState::Funded);
-        client.mark_delivered();
+        client.mark_delivered(&parties.seller);
         assert_eq!(client.get_state(), EscrowState::Delivered);
-        client.approve();
+        client.approve(&parties.buyer);
         assert_eq!(client.get_state(), EscrowState::Completed);
     }
 
     #[test]
     fn happy_path_dispute_from_funded_refunds_buyer() {
         let env = Env::default();
-        let client = new_client(&env, 1_000);
+        let (client, parties) = new_client(&env, 1_000);
 
-        client.fund();
-        client.raise_dispute();
+        client.fund(&parties.buyer);
+        client.raise_dispute(&parties.buyer);
         assert_eq!(client.get_state(), EscrowState::Disputed);
-        client.resolve_dispute(&false);
+        client.resolve_dispute(&parties.resolver, &false);
         assert_eq!(client.get_state(), EscrowState::Refunded);
     }
 
     #[test]
     fn happy_path_dispute_from_delivered_resolves_for_seller() {
         let env = Env::default();
-        let client = new_client(&env, 1_000);
+        let (client, parties) = new_client(&env, 1_000);
 
-        client.fund();
-        client.mark_delivered();
-        client.raise_dispute();
+        client.fund(&parties.buyer);
+        client.mark_delivered(&parties.seller);
+        client.raise_dispute(&parties.seller);
         assert_eq!(client.get_state(), EscrowState::Disputed);
-        client.resolve_dispute(&true);
+        client.resolve_dispute(&parties.resolver, &true);
         assert_eq!(client.get_state(), EscrowState::Resolved);
     }
 
     #[test]
-    fn happy_path_cancel_before_funding() {
-        let env = Env::default();
-        let client = new_client(&env, 1_000);
+    fn happy_path_cancel_before_funding_by_seller_or_admin() {
+        for use_admin in [false, true] {
+            let env = Env::default();
+            let (client, parties) = new_client(&env, 1_000);
+            let caller = if use_admin {
+                &parties.admin
+            } else {
+                &parties.seller
+            };
 
-        client.cancel();
-        assert_eq!(client.get_state(), EscrowState::Cancelled);
+            client.cancel(caller);
+            assert_eq!(client.get_state(), EscrowState::Cancelled);
+        }
     }
 
     #[test]
@@ -403,8 +544,8 @@ mod test {
         for state in ALL_STATES {
             // fund: only Created -> Funded is allowed.
             let env = Env::default();
-            let client = client_at(&env, state);
-            let result = client.try_fund();
+            let (client, parties) = client_at(&env, state);
+            let result = client.try_fund(&parties.buyer);
             if state == EscrowState::Created {
                 assert_eq!(result, Ok(Ok(())));
                 assert_eq!(client.get_state(), EscrowState::Funded);
@@ -419,8 +560,8 @@ mod test {
 
             // cancel: only Created -> Cancelled is allowed.
             let env = Env::default();
-            let client = client_at(&env, state);
-            let result = client.try_cancel();
+            let (client, parties) = client_at(&env, state);
+            let result = client.try_cancel(&parties.seller);
             if state == EscrowState::Created {
                 assert_eq!(result, Ok(Ok(())));
                 assert_eq!(client.get_state(), EscrowState::Cancelled);
@@ -435,8 +576,8 @@ mod test {
 
             // mark_delivered: only Funded -> Delivered is allowed.
             let env = Env::default();
-            let client = client_at(&env, state);
-            let result = client.try_mark_delivered();
+            let (client, parties) = client_at(&env, state);
+            let result = client.try_mark_delivered(&parties.seller);
             if state == EscrowState::Funded {
                 assert_eq!(result, Ok(Ok(())));
                 assert_eq!(client.get_state(), EscrowState::Delivered);
@@ -451,8 +592,8 @@ mod test {
 
             // approve: only Delivered -> Completed is allowed.
             let env = Env::default();
-            let client = client_at(&env, state);
-            let result = client.try_approve();
+            let (client, parties) = client_at(&env, state);
+            let result = client.try_approve(&parties.buyer);
             if state == EscrowState::Delivered {
                 assert_eq!(result, Ok(Ok(())));
                 assert_eq!(client.get_state(), EscrowState::Completed);
@@ -467,8 +608,8 @@ mod test {
 
             // raise_dispute: Funded or Delivered -> Disputed.
             let env = Env::default();
-            let client = client_at(&env, state);
-            let result = client.try_raise_dispute();
+            let (client, parties) = client_at(&env, state);
+            let result = client.try_raise_dispute(&parties.buyer);
             if matches!(state, EscrowState::Funded | EscrowState::Delivered) {
                 assert_eq!(result, Ok(Ok(())));
                 assert_eq!(client.get_state(), EscrowState::Disputed);
@@ -484,8 +625,8 @@ mod test {
             // resolve_dispute: only Disputed -> Resolved/Refunded is allowed.
             for release_to_seller in [true, false] {
                 let env = Env::default();
-                let client = client_at(&env, state);
-                let result = client.try_resolve_dispute(&release_to_seller);
+                let (client, parties) = client_at(&env, state);
+                let result = client.try_resolve_dispute(&parties.resolver, &release_to_seller);
                 if state == EscrowState::Disputed {
                     assert_eq!(result, Ok(Ok(())));
                     let expected = if release_to_seller {
@@ -504,5 +645,119 @@ mod test {
                 }
             }
         }
+    }
+
+    #[test]
+    fn fund_rejects_every_role_but_buyer() {
+        let env = Env::default();
+        let (client, parties) = new_client(&env, 1_000);
+
+        for caller in [&parties.seller, &parties.admin, &parties.resolver] {
+            assert_eq!(
+                client.try_fund(caller),
+                Err(Ok(Error::Unauthorized)),
+                "non-buyer fund must be unauthorized"
+            );
+            assert_eq!(client.get_state(), EscrowState::Created);
+        }
+    }
+
+    #[test]
+    fn cancel_rejects_buyer_and_resolver() {
+        let env = Env::default();
+        let (client, parties) = new_client(&env, 1_000);
+
+        for caller in [&parties.buyer, &parties.resolver] {
+            assert_eq!(
+                client.try_cancel(caller),
+                Err(Ok(Error::Unauthorized)),
+                "non-seller/admin cancel must be unauthorized"
+            );
+            assert_eq!(client.get_state(), EscrowState::Created);
+        }
+    }
+
+    #[test]
+    fn mark_delivered_rejects_every_role_but_seller() {
+        let env = Env::default();
+        let (client, parties) = client_at(&env, EscrowState::Funded);
+
+        for caller in [&parties.buyer, &parties.admin, &parties.resolver] {
+            assert_eq!(
+                client.try_mark_delivered(caller),
+                Err(Ok(Error::Unauthorized)),
+                "non-seller mark_delivered must be unauthorized"
+            );
+            assert_eq!(client.get_state(), EscrowState::Funded);
+        }
+    }
+
+    #[test]
+    fn approve_rejects_every_role_but_buyer() {
+        let env = Env::default();
+        let (client, parties) = client_at(&env, EscrowState::Delivered);
+
+        for caller in [&parties.seller, &parties.admin, &parties.resolver] {
+            assert_eq!(
+                client.try_approve(caller),
+                Err(Ok(Error::Unauthorized)),
+                "non-buyer approve must be unauthorized"
+            );
+            assert_eq!(client.get_state(), EscrowState::Delivered);
+        }
+    }
+
+    #[test]
+    fn raise_dispute_allows_buyer_and_seller_only() {
+        for use_seller in [false, true] {
+            let env = Env::default();
+            let (client, parties) = client_at(&env, EscrowState::Funded);
+            let allowed = if use_seller {
+                &parties.seller
+            } else {
+                &parties.buyer
+            };
+            client.raise_dispute(allowed);
+            assert_eq!(client.get_state(), EscrowState::Disputed);
+        }
+
+        let env = Env::default();
+        let (client, parties) = client_at(&env, EscrowState::Delivered);
+        for caller in [&parties.admin, &parties.resolver] {
+            assert_eq!(
+                client.try_raise_dispute(caller),
+                Err(Ok(Error::Unauthorized)),
+                "admin/resolver raise_dispute must be unauthorized"
+            );
+            assert_eq!(client.get_state(), EscrowState::Delivered);
+        }
+    }
+
+    #[test]
+    fn resolve_dispute_rejects_every_role_but_resolver() {
+        let env = Env::default();
+        let (client, parties) = client_at(&env, EscrowState::Disputed);
+
+        for caller in [&parties.seller, &parties.buyer, &parties.admin] {
+            assert_eq!(
+                client.try_resolve_dispute(caller, &true),
+                Err(Ok(Error::Unauthorized)),
+                "non-resolver resolve_dispute must be unauthorized"
+            );
+            assert_eq!(client.get_state(), EscrowState::Disputed);
+        }
+    }
+
+    #[test]
+    fn valid_role_still_requires_authorization() {
+        let env = Env::default();
+        let (client, parties) = new_client(&env, 1_000);
+
+        // Clear the mocked auths: the buyer is the right role, but the
+        // invocation is not authorized.
+        env.mock_auths(&[]);
+        let result = client.try_fund(&parties.buyer);
+        assert!(result.is_err());
+        assert_eq!(client.get_state(), EscrowState::Created);
     }
 }

@@ -31,6 +31,7 @@ contracts/
 ├── contracts/
 │   ├── escrow/                 # ticket-resale escrow state machine
 │   │   ├── Cargo.toml
+│   │   ├── AUTHORIZATION.md    # roles, protected methods, and auth assumptions
 │   │   ├── STATE_MACHINE.md    # documented states, transitions, and errors
 │   │   └── src/lib.rs
 │   └── hello-world/            # example contract, safe to delete once a real one lands
@@ -41,7 +42,9 @@ contracts/
 
 The `escrow` contract enforces the state machine documented in
 [`contracts/escrow/STATE_MACHINE.md`](./contracts/escrow/STATE_MACHINE.md)
-(issue #808). Add new contracts as siblings under `contracts/contracts/`, and
+(issue #808) and the role model documented in
+[`contracts/escrow/AUTHORIZATION.md`](./contracts/escrow/AUTHORIZATION.md)
+(issue #807). Add new contracts as siblings under `contracts/contracts/`, and
 list each in the workspace root `Cargo.toml`'s `members`.
 
 ## Building and testing

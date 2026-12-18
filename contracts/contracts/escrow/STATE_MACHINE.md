@@ -23,16 +23,16 @@ Documented by issue #808. Keep this table, `src/lib.rs`, and the
 
 ## Valid transitions
 
-| From state  | Method                   | To state    | Who may call (enforced by #807) |
-| ----------- | ------------------------ | ----------- | ------------------------------- |
-| `Created`   | `fund`                   | `Funded`    | buyer                           |
-| `Created`   | `cancel`                 | `Cancelled` | seller or admin                 |
-| `Funded`    | `mark_delivered`         | `Delivered` | seller                          |
-| `Funded`    | `raise_dispute`          | `Disputed`  | buyer or seller                 |
-| `Delivered` | `approve`                | `Completed` | buyer                           |
-| `Delivered` | `raise_dispute`          | `Disputed`  | buyer or seller                 |
-| `Disputed`  | `resolve_dispute(true)`  | `Resolved`  | resolver                        |
-| `Disputed`  | `resolve_dispute(false)` | `Refunded`  | resolver                        |
+| From state  | Method                   | To state    | Who may call (see [`AUTHORIZATION.md`](./AUTHORIZATION.md)) |
+| ----------- | ------------------------ | ----------- | ----------------------------------------------------------- |
+| `Created`   | `fund`                   | `Funded`    | buyer                                                       |
+| `Created`   | `cancel`                 | `Cancelled` | seller or admin                                             |
+| `Funded`    | `mark_delivered`         | `Delivered` | seller                                                      |
+| `Funded`    | `raise_dispute`          | `Disputed`  | buyer or seller                                             |
+| `Delivered` | `approve`                | `Completed` | buyer                                                       |
+| `Delivered` | `raise_dispute`          | `Disputed`  | buyer or seller                                             |
+| `Disputed`  | `resolve_dispute(true)`  | `Resolved`  | resolver                                                    |
+| `Disputed`  | `resolve_dispute(false)` | `Refunded`  | resolver                                                    |
 
 ```
                  cancel
