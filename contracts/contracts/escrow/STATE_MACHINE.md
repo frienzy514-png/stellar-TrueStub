@@ -10,29 +10,29 @@ Documented by issue #808. Keep this table, `src/lib.rs`, and the
 
 ## States
 
-| State | Meaning | Terminal? |
-| --- | --- | --- |
-| `Created` | Seller created the escrow. Waiting for the buyer to fund it. | No |
-| `Funded` | Funds are held in escrow. Waiting for the seller to deliver the ticket. | No |
-| `Delivered` | Seller marked the ticket as delivered. Waiting for buyer approval. | No |
-| `Completed` | Buyer approved release. Funds go to the seller. | Yes |
-| `Disputed` | A party disputed the escrow. Waiting for the resolver's decision. | No |
-| `Resolved` | Resolver released the funds to the seller. | Yes |
-| `Refunded` | Resolver returned the funds to the buyer. | Yes |
-| `Cancelled` | Seller or admin cancelled the escrow before funding. | Yes |
+| State       | Meaning                                                                 | Terminal? |
+| ----------- | ----------------------------------------------------------------------- | --------- |
+| `Created`   | Seller created the escrow. Waiting for the buyer to fund it.            | No        |
+| `Funded`    | Funds are held in escrow. Waiting for the seller to deliver the ticket. | No        |
+| `Delivered` | Seller marked the ticket as delivered. Waiting for buyer approval.      | No        |
+| `Completed` | Buyer approved release. Funds go to the seller.                         | Yes       |
+| `Disputed`  | A party disputed the escrow. Waiting for the resolver's decision.       | No        |
+| `Resolved`  | Resolver released the funds to the seller.                              | Yes       |
+| `Refunded`  | Resolver returned the funds to the buyer.                               | Yes       |
+| `Cancelled` | Seller or admin cancelled the escrow before funding.                    | Yes       |
 
 ## Valid transitions
 
-| From state | Method | To state | Who may call (enforced by #807) |
-| --- | --- | --- | --- |
-| `Created` | `fund` | `Funded` | buyer |
-| `Created` | `cancel` | `Cancelled` | seller or admin |
-| `Funded` | `mark_delivered` | `Delivered` | seller |
-| `Funded` | `raise_dispute` | `Disputed` | buyer or seller |
-| `Delivered` | `approve` | `Completed` | buyer |
-| `Delivered` | `raise_dispute` | `Disputed` | buyer or seller |
-| `Disputed` | `resolve_dispute(true)` | `Resolved` | resolver |
-| `Disputed` | `resolve_dispute(false)` | `Refunded` | resolver |
+| From state  | Method                   | To state    | Who may call (enforced by #807) |
+| ----------- | ------------------------ | ----------- | ------------------------------- |
+| `Created`   | `fund`                   | `Funded`    | buyer                           |
+| `Created`   | `cancel`                 | `Cancelled` | seller or admin                 |
+| `Funded`    | `mark_delivered`         | `Delivered` | seller                          |
+| `Funded`    | `raise_dispute`          | `Disputed`  | buyer or seller                 |
+| `Delivered` | `approve`                | `Completed` | buyer                           |
+| `Delivered` | `raise_dispute`          | `Disputed`  | buyer or seller                 |
+| `Disputed`  | `resolve_dispute(true)`  | `Resolved`  | resolver                        |
+| `Disputed`  | `resolve_dispute(false)` | `Refunded`  | resolver                        |
 
 ```
                  cancel
@@ -59,22 +59,22 @@ split in the diagram for readability.
 Every other `(state, operation)` pair is rejected and leaves the stored state
 unchanged.
 
-| Operation | Valid from | Error when invalid |
-| --- | --- | --- |
-| `fund` | `Created` | `Error::InvalidFundState` (4) |
-| `cancel` | `Created` | `Error::InvalidCancelState` (5) |
-| `mark_delivered` | `Funded` | `Error::InvalidDeliverState` (6) |
-| `approve` | `Delivered` | `Error::InvalidApproveState` (7) |
-| `raise_dispute` | `Funded`, `Delivered` | `Error::InvalidDisputeState` (8) |
-| `resolve_dispute` | `Disputed` | `Error::InvalidResolveState` (9) |
+| Operation         | Valid from            | Error when invalid               |
+| ----------------- | --------------------- | -------------------------------- |
+| `fund`            | `Created`             | `Error::InvalidFundState` (4)    |
+| `cancel`          | `Created`             | `Error::InvalidCancelState` (5)  |
+| `mark_delivered`  | `Funded`              | `Error::InvalidDeliverState` (6) |
+| `approve`         | `Delivered`           | `Error::InvalidApproveState` (7) |
+| `raise_dispute`   | `Funded`, `Delivered` | `Error::InvalidDisputeState` (8) |
+| `resolve_dispute` | `Disputed`            | `Error::InvalidResolveState` (9) |
 
 Other errors:
 
-| Error | Code | When |
-| --- | --- | --- |
-| `AlreadyInitialized` | 1 | `initialize` called on an already configured escrow |
-| `NotInitialized` | 2 | Any method that reads state/config before `initialize` |
-| `InvalidAmount` | 3 | `initialize` called with `amount <= 0` |
+| Error                | Code | When                                                   |
+| -------------------- | ---- | ------------------------------------------------------ |
+| `AlreadyInitialized` | 1    | `initialize` called on an already configured escrow    |
+| `NotInitialized`     | 2    | Any method that reads state/config before `initialize` |
+| `InvalidAmount`      | 3    | `initialize` called with `amount <= 0`                 |
 
 ## Test coverage
 
