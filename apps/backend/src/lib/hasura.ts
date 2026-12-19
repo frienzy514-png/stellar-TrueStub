@@ -17,6 +17,7 @@
  */
 import { env } from "../config/env";
 import { getCorrelationId } from "../middleware/requestLogger";
+import { logger } from "./logger";
 
 interface HasuraResponse<T> {
   data?: T;
@@ -38,6 +39,77 @@ export interface HasuraClient {
     variables?: Record<string, unknown>,
     options?: HasuraRequestOptions
   ): Promise<T>;
+}
+
+const MAX_ATTEMPTS = 3;
+const BASE_BACKOFF_MS = 100;
+const MAX_BACKOFF_MS = 2_000;
+
+class TransientHasuraError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TransientHasuraError";
+  }
+}
+
+function isTransientStatus(status: number): boolean {
+  return status >= 500 || status === 408 || status === 429;
+}
+
+function isTransientNetworkError(error: unknown): boolean {
+  if (error instanceof TransientHasuraError) {
+    return true;
+  }
+  if (error instanceof Error) {
+    // Abort/timeout and fetch network failures surface as TypeError or AbortError.
+    return (
+      error.name === "AbortError" ||
+      error.name === "TimeoutError" ||
+      error instanceof TypeError
+    );
+  }
+  return false;
+}
+
+function computeBackoffMs(attempt: number): number {
+  const exponential = Math.min(BASE_BACKOFF_MS * 2 ** (attempt - 1), MAX_BACKOFF_MS);
+  const jitter = Math.floor(Math.random() * BASE_BACKOFF_MS);
+  return exponential + jitter;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function withRetry<T>(
+  operation: (attempt: number) => Promise<T>,
+  context: { requestId?: string }
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      return await operation(attempt);
+    } catch (error) {
+      lastError = error;
+      const retryable = isTransientNetworkError(error);
+      if (!retryable || attempt >= MAX_ATTEMPTS) {
+        throw error;
+      }
+      const delayMs = computeBackoffMs(attempt);
+      logger.warn(
+        {
+          attempt,
+          maxAttempts: MAX_ATTEMPTS,
+          delayMs,
+          requestId: context.requestId,
+          error: error instanceof Error ? error.message : String(error),
+        },
+        "Transient Hasura failure, retrying"
+      );
+      await sleep(delayMs);
+    }
+  }
+  throw lastError;
 }
 
 function requireHasuraConfig(): { url: string; adminSecret: string } {
@@ -77,23 +149,35 @@ export function createHasuraClient(): HasuraClient {
         headers["x-request-id"] = requestId;
       }
 
-      const response = await fetch(url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ query, variables }),
-      });
+      return withRetry(
+        async () => {
+          const response = await fetch(url, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ query, variables }),
+          });
 
-      const json = (await response.json()) as HasuraResponse<T>;
-      if (!response.ok || json.errors?.length) {
-        const detail = json.errors?.map(({ message }) => message).join("; ") ?? response.statusText;
-        const context = requestId ? ` (requestId=${requestId})` : "";
-        throw new Error(`Hasura request failed${context}: ${detail}`);
-      }
-      if (json.data === undefined) {
-        const context = requestId ? ` (requestId=${requestId})` : "";
-        throw new Error(`Hasura request returned no data${context}`);
-      }
-      return json.data;
+          const context = requestId ? ` (requestId=${requestId})` : "";
+
+          if (!response.ok && isTransientStatus(response.status)) {
+            throw new TransientHasuraError(
+              `Hasura request failed${context}: HTTP ${response.status} ${response.statusText}`
+            );
+          }
+
+          const json = (await response.json()) as HasuraResponse<T>;
+          if (!response.ok || json.errors?.length) {
+            const detail =
+              json.errors?.map(({ message }) => message).join("; ") ?? response.statusText;
+            throw new Error(`Hasura request failed${context}: ${detail}`);
+          }
+          if (json.data === undefined) {
+            throw new Error(`Hasura request returned no data${context}`);
+          }
+          return json.data;
+        },
+        { requestId }
+      );
     },
   };
 }

@@ -187,6 +187,9 @@ export class HasuraService {
 
     let data: EscrowMutationData;
     try {
+      // Retries for transient Hasura/network failures are handled by the
+      // transport layer in `lib/hasura.ts` (bounded attempts + backoff, logged
+      // there). This method only surfaces the final failure.
       data = await hasuraClient.request<EscrowMutationData>(
         query,
         {
@@ -197,7 +200,7 @@ export class HasuraService {
       );
     } catch {
       throw new Error(
-        `Failed to update escrow status in Hasura (requestId=${requestId ?? "unknown"})`
+        `Failed to update escrow status in Hasura after retries (requestId=${requestId ?? "unknown"})`
       );
     }
     return { affected_rows: data.update_escrow_transactions?.affected_rows ?? 0 };
@@ -229,9 +232,12 @@ export class HasuraService {
     const requestId = getRequestId();
     let data: EscrowByIdData;
     try {
+      // Transient failures are retried with backoff by the transport layer.
       data = await hasuraClient.request<EscrowByIdData>(query, { id }, { requestId });
     } catch {
-      throw new Error(`Failed to fetch escrow from Hasura (requestId=${requestId ?? "unknown"})`);
+      throw new Error(
+        `Failed to fetch escrow from Hasura after retries (requestId=${requestId ?? "unknown"})`
+      );
     }
 
     const escrow = data.escrow_transactions_by_pk ?? null;
@@ -307,10 +313,11 @@ export class HasuraService {
     const requestId = getRequestId();
     let data: RefundRetryData;
     try {
+      // Transient failures are retried with backoff by the transport layer.
       data = await hasuraClient.request<RefundRetryData>(query, { refundId }, { requestId });
     } catch {
       throw new Error(
-        `Failed to read refund retry count from Hasura (requestId=${requestId ?? "unknown"})`
+        `Failed to read refund retry count from Hasura after retries (requestId=${requestId ?? "unknown"})`
       );
     }
 
@@ -345,6 +352,7 @@ export class HasuraService {
     const requestId = getRequestId();
     let data: RefundRetryMutationData;
     try {
+      // Transient failures are retried with backoff by the transport layer.
       data = await hasuraClient.request<RefundRetryMutationData>(
         mutation,
         {
@@ -355,7 +363,7 @@ export class HasuraService {
       );
     } catch {
       throw new Error(
-        `Failed to increment refund retry count in Hasura (requestId=${requestId ?? "unknown"})`
+        `Failed to increment refund retry count in Hasura after retries (requestId=${requestId ?? "unknown"})`
       );
     }
     return { affected_rows: data.update_refunds?.affected_rows ?? 0 };
@@ -397,6 +405,34 @@ export class HasuraService {
    * null if no escrow row exists. Used to validate refund amounts locally
    * before calling Trustless Work (#537).
    */
+  /**
+   * Returns the escrow status row for a Trustless Work contract id, or `null`
+   * when no escrow row exists. Read-only lookup used by the support/debug
+   * endpoint (#783); missing rows are not an error.
+   */
+  static async getEscrowStatusByContractId(
+    contractId: string,
+    options: HasuraRequestOptions = {}
+  ): Promise<EscrowStatusRow | null> {
+    const query = `
+      query EscrowStatusByContractId($contractId: String!) {
+        escrow_transactions(where: { contract_id: { _eq: $contractId } }, limit: 1) {
+          id
+          contract_id
+          status
+          updated_at
+        }
+      }
+    `;
+
+    const data = await hasuraClient.request<EscrowStatusQueryResult>(
+      query,
+      { contractId },
+      { requestId: options.requestId ?? getRequestId() }
+    );
+    return data.escrow_transactions?.[0] ?? null;
+  }
+
   static async getEscrowAmountByContractId(
     contractId: string,
     options: HasuraRequestOptions = {}
@@ -832,6 +868,8 @@ export class HasuraService {
     `;
 
     try {
+      // Transient failures are retried with backoff by the transport layer;
+      // business-rule rejections (LISTING_DELETE_BLOCKED) are not retried.
       const data = await hasuraClient.request<ListingDeleteResult>(mutation, { id, ownerId });
       return (data.delete_ticket_listings?.affected_rows ?? 0) > 0;
     } catch (error) {
@@ -842,7 +880,7 @@ export class HasuraService {
           : "This listing cannot be deleted because an escrow references it. Complete or resolve the escrow and retain its history.";
         throw new AppError(409, "LISTING_DELETE_BLOCKED", message);
       }
-      throw new Error("Failed to delete listing from Hasura");
+      throw new Error("Failed to delete listing from Hasura after retries");
     }
   }
 }

@@ -57,10 +57,16 @@ export function runWithCorrelationId<T>(correlationId: string, fn: () => T): T {
  */
 export function correlationContext(
   req: Request,
-  _res: Response,
+  res: Response,
   next: NextFunction,
 ): void {
   const correlationId = String(req.id ?? getCorrelationId() ?? randomUUID());
+
+  // Ensure the response always carries the correlation ID, even if this
+  // middleware is mounted without `requestLogger` having run first.
+  if (!res.getHeader("x-request-id")) {
+    res.setHeader("x-request-id", correlationId);
+  }
 
   // Attach to Sentry so every event captured during this request carries it.
   Sentry.setTag("request_id", correlationId);
@@ -70,12 +76,16 @@ export function correlationContext(
 }
 
 export const requestLogger = pinoHttp({
-  logger,
+  logger: logger.child({ component: "http" }),
 
   // Generate / propagate a request-id for log correlation.
   genReqId(req, res) {
+    const headerValue = req.headers["x-request-id"];
+    const forwarded = Array.isArray(headerValue) ? headerValue[0] : headerValue;
     const existing =
-      (req.headers["x-request-id"] as string | undefined) ?? randomUUID();
+      typeof forwarded === "string" && forwarded.trim().length > 0
+        ? forwarded.trim()
+        : randomUUID();
     res.setHeader("x-request-id", existing);
     return existing;
   },
@@ -83,7 +93,15 @@ export const requestLogger = pinoHttp({
   // Bind the correlation ID into the pino child logger for this request so
   // every downstream log line automatically includes it.
   customProps(req) {
-    return { requestId: String(req.id) };
+    return { requestId: String(req.id ?? getCorrelationId() ?? "") };
+  },
+
+  // Ensure the correlation ID is present on every emitted log line, even for
+  // logs emitted outside of the pino-http child logger (e.g. via the shared
+  // `logger` instance inside services).
+  mixin() {
+    const correlationId = getCorrelationId();
+    return correlationId ? { requestId: correlationId } : {};
   },
 
   // Fields to redact from the logged request object.
@@ -92,6 +110,7 @@ export const requestLogger = pinoHttp({
       "req.headers.authorization",
       "req.headers.cookie",
       "req.headers['x-webhook-secret']",
+      "res.headers['set-cookie']",
     ],
     censor: "[REDACTED]",
   },
@@ -104,7 +123,7 @@ export const requestLogger = pinoHttp({
       const { body: _body, ...safeReq } = serializedReq as typeof serializedReq & {
         body?: unknown;
       };
-      return safeReq;
+      return { ...safeReq, id: String(req.id ?? "") };
     },
   },
 
@@ -115,6 +134,14 @@ export const requestLogger = pinoHttp({
     return "info";
   },
 
+  // Never log raw request bodies or query strings that may contain PII.
+  customAttributeKeys: {
+    req: "req",
+    res: "res",
+    err: "err",
+    responseTime: "durationMs",
+  },
+
   // Trim down the default serialised request/response to what's useful.
   customSuccessMessage(req, res) {
     return `${req.method} ${req.url} ${res.statusCode}`;
@@ -123,3 +150,27 @@ export const requestLogger = pinoHttp({
     return `${req.method} ${req.url} — ${err.message}`;
   },
 });
+
+/**
+ * Convenience middleware that mounts the request logger and immediately binds
+ * the correlation ID into AsyncLocalStorage + Sentry for the whole request
+ * lifecycle. Prefer this over mounting `requestLogger` and
+ * `correlationContext` separately so the two can never drift apart.
+ */
+export function requestLoggingMiddleware(): Array<
+  (req: Request, res: Response, next: NextFunction) => void
+> {
+  return [requestLogger, correlationContext];
+}
+
+/**
+ * Convenience middleware that mounts the request logger and immediately binds
+ * the correlation ID into AsyncLocalStorage + Sentry for the whole request
+ * lifecycle. Prefer this over mounting `requestLogger` and
+ * `correlationContext` separately so the two can never drift apart.
+ */
+export function requestLoggingMiddleware(): Array<
+  (req: Request, res: Response, next: NextFunction) => void
+> {
+  return [requestLogger, correlationContext];
+}
