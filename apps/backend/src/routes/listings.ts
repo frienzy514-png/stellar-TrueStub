@@ -6,6 +6,10 @@ import { registerRoute } from "../openapi/registry";
 import { requireAuthForWrites } from "../middleware/auth";
 import { HasuraService } from "../services/hasura.service";
 import { cleanupListingDependentDocuments } from "../services/listing-deletion.service";
+import {
+  listingsReadRateLimiter,
+  listingsWriteRateLimiter,
+} from "../middleware/rate-limit";
 
 export const listingsRouter = Router();
 
@@ -13,6 +17,18 @@ export const listingsRouter = Router();
 // itself (matching the users.ts pattern) rather than being applied as
 // mount-time middleware in index.ts (issue #369).
 listingsRouter.use(requireAuthForWrites);
+
+// #771 — apply read/write rate limits to all listings routes. Rate limiters
+// run before auth so that RateLimit headers (and 429s) are returned even for
+// unauthenticated or abusive requests.
+const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+listingsRouter.use((req, res, next) => {
+  const limiter = WRITE_METHODS.has(req.method.toUpperCase())
+    ? listingsWriteRateLimiter
+    : listingsReadRateLimiter;
+  return limiter(req, res, next);
+});
 
 const listingSchema = z.object({
   id: z.string().optional(),
