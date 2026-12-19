@@ -117,6 +117,45 @@ export class TrustlessWorkNotConfiguredError extends Error {
 }
 
 /**
+ * Thrown when an outbound Trustless Work request exceeds the configured
+ * timeout (#777). Callers should map this to a safe 504 (Gateway Timeout)
+ * response rather than leaking transport details.
+ */
+export class TrustlessWorkTimeoutError extends TrustlessWorkError {
+  constructor(
+    public readonly path: string,
+    public readonly timeoutMs: number,
+    requestId?: string,
+  ) {
+    super(
+      `Trustless Work ${path} timed out after ${timeoutMs}ms`,
+      504,
+      requestId,
+    );
+    this.name = "TrustlessWorkTimeoutError";
+  }
+}
+
+/**
+ * Default timeout (ms) for outbound Trustless Work requests when
+ * TRUSTLESS_WORK_TIMEOUT_MS is not configured.
+ */
+export const DEFAULT_TRUSTLESS_WORK_TIMEOUT_MS = 15_000;
+
+/**
+ * Resolves the timeout (ms) applied to each outbound Trustless Work request.
+ * Falls back to DEFAULT_TRUSTLESS_WORK_TIMEOUT_MS when unset or invalid.
+ */
+export function resolveTrustlessWorkTimeoutMs(): number {
+  const raw = (env as { TRUSTLESS_WORK_TIMEOUT_MS?: number | string }).TRUSTLESS_WORK_TIMEOUT_MS;
+  const parsed = typeof raw === "number" ? raw : Number(raw);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    return parsed;
+  }
+  return DEFAULT_TRUSTLESS_WORK_TIMEOUT_MS;
+}
+
+/**
  * Raised when a refund has exhausted its bounded retry budget (#329). Callers
  * should surface this as a terminal "needs manual intervention" state instead
  * of attempting the on-chain call again.
@@ -133,6 +172,193 @@ export class TrustlessWorkRetryExhaustedError extends Error {
     );
     this.name = "TrustlessWorkRetryExhaustedError";
   }
+}
+
+/**
+ * Thrown when the Trustless Work circuit breaker is open and a request is
+ * rejected without calling the API (#793). Callers should surface this as a
+ * 503 (service unavailable) and may retry after `retryAfterMs`.
+ */
+export class TrustlessWorkCircuitOpenError extends Error {
+  constructor(
+    public readonly retryAfterMs: number,
+    public readonly openedAt: number,
+    public readonly requestId?: string,
+  ) {
+    super(
+      `Trustless Work API circuit breaker is open; retry after ${Math.ceil(retryAfterMs / 1000)}s` +
+        (requestId ? ` [requestId=${requestId}]` : ""),
+    );
+    this.name = "TrustlessWorkCircuitOpenError";
+  }
+}
+
+export type CircuitBreakerState = "closed" | "open" | "half-open";
+
+export interface CircuitBreakerOptions {
+  /** Number of consecutive failures required to open the breaker. */
+  failureThreshold?: number;
+  /** Cooldown period (ms) the breaker stays open before allowing a trial. */
+  cooldownMs?: number;
+  /** Optional name used in logs/metrics. */
+  name?: string;
+  /** Injectable clock for tests. */
+  now?: () => number;
+  /** Injectable logger for tests. */
+  logger?: (event: Record<string, unknown>) => void;
+  /** Injectable metrics sink for tests. */
+  metrics?: (metric: Record<string, unknown>) => void;
+}
+
+/**
+ * Minimal circuit breaker protecting the backend from cascading failures when
+ * Trustless Work's API is degraded (#793).
+ *
+ * - closed: requests flow through; consecutive failures are counted.
+ * - open: requests fail fast until the cooldown elapses.
+ * - half-open: a single trial request is allowed; success closes the breaker,
+ *   failure reopens it for another cooldown period.
+ */
+export class CircuitBreaker {
+  private state: CircuitBreakerState = "closed";
+  private consecutiveFailures = 0;
+  private openedAt = 0;
+  private halfOpenInFlight = false;
+
+  private readonly failureThreshold: number;
+  private readonly cooldownMs: number;
+  private readonly name: string;
+  private readonly now: () => number;
+  private readonly logger: (event: Record<string, unknown>) => void;
+  private readonly metrics: (metric: Record<string, unknown>) => void;
+
+  constructor(options: CircuitBreakerOptions = {}) {
+    this.failureThreshold = options.failureThreshold ?? 5;
+    this.cooldownMs = options.cooldownMs ?? 30_000;
+    this.name = options.name ?? "trustless-work";
+    this.now = options.now ?? (() => Date.now());
+    this.logger =
+      options.logger ??
+      ((event) => {
+        // eslint-disable-next-line no-console
+        console.warn(JSON.stringify(event));
+      });
+    this.metrics =
+      options.metrics ??
+      ((metric) => {
+        // eslint-disable-next-line no-console
+        console.info(JSON.stringify(metric));
+      });
+  }
+
+  getState(): CircuitBreakerState {
+    return this.state;
+  }
+
+  /** Remaining cooldown (ms) while open; 0 otherwise. */
+  retryAfterMs(): number {
+    if (this.state !== "open") return 0;
+    return Math.max(0, this.openedAt + this.cooldownMs - this.now());
+  }
+
+  private transition(next: CircuitBreakerState, reason: string): void {
+    const previous = this.state;
+    if (previous === next) return;
+    this.state = next;
+    const timestamp = this.now();
+    this.logger({
+      level: "warn",
+      msg: "trustless_work_circuit_breaker_state_change",
+      breaker: this.name,
+      from: previous,
+      to: next,
+      reason,
+      consecutiveFailures: this.consecutiveFailures,
+      timestamp,
+    });
+    this.metrics({
+      metric: "trustless_work_circuit_breaker_state_change",
+      breaker: this.name,
+      from: previous,
+      to: next,
+      reason,
+      value: 1,
+      timestamp,
+    });
+  }
+
+  /**
+   * Executes `fn` through the breaker. Throws TrustlessWorkCircuitOpenError
+   * when the breaker is open (or a half-open trial is already in flight).
+   */
+  async execute<T>(fn: () => Promise<T>, requestId?: string): Promise<T> {
+    if (this.state === "open") {
+      const remaining = this.retryAfterMs();
+      if (remaining > 0) {
+        throw new TrustlessWorkCircuitOpenError(remaining, this.openedAt, requestId);
+      }
+      this.transition("half-open", "cooldown_elapsed");
+    }
+
+    if (this.state === "half-open") {
+      if (this.halfOpenInFlight) {
+        throw new TrustlessWorkCircuitOpenError(this.cooldownMs, this.openedAt, requestId);
+      }
+      this.halfOpenInFlight = true;
+    }
+
+    try {
+      const result = await fn();
+      this.onSuccess();
+      return result;
+    } catch (error) {
+      this.onFailure(error);
+      throw error;
+    } finally {
+      if (this.state === "half-open") {
+        this.halfOpenInFlight = false;
+      }
+    }
+  }
+
+  private onSuccess(): void {
+    this.consecutiveFailures = 0;
+    if (this.state === "half-open") {
+      this.transition("closed", "trial_succeeded");
+    }
+  }
+
+  private onFailure(error: unknown): void {
+    this.consecutiveFailures += 1;
+    if (this.state === "half-open") {
+      this.openedAt = this.now();
+      this.transition("open", "trial_failed");
+      return;
+    }
+    if (this.consecutiveFailures >= this.failureThreshold) {
+      this.openedAt = this.now();
+      this.transition("open", `failure_threshold_reached:${describeError(error)}`);
+    }
+  }
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+/**
+ * Returns true when an error should count toward opening the breaker:
+ * network failures (no status code) and 5xx responses. 4xx client errors are
+ * not counted since they indicate a bad request rather than API degradation.
+ */
+function isBreakerFailure(error: unknown): boolean {
+  if (error instanceof TrustlessWorkError) {
+    if (error.statusCode === undefined) return true;
+    return error.statusCode >= 500;
+  }
+  // Network errors (fetch rejects with TypeError) and anything unexpected.
+  return true;
 }
 
 /**
@@ -209,7 +435,9 @@ export function assertRefundAmountMatchesDisputedBalance(
  * boots without Trustless Work credentials; only refund execution requires them.
  * The API key and signing secret are never included in logs or errors.
  */
-export function createTrustlessWorkClient(): TrustlessWorkClient {
+export function createTrustlessWorkClient(
+  breaker: CircuitBreaker = new CircuitBreaker({ name: "trustless-work" }),
+): TrustlessWorkClient {
   /**
    * Resolves the correlation ID for an outbound call: prefer the caller-supplied
    * ID (threaded from the originating refund request), falling back to the
@@ -220,6 +448,32 @@ export function createTrustlessWorkClient(): TrustlessWorkClient {
     return explicit ?? getRequestId() ?? undefined;
   }
 
+  /**
+   * Executes a fetch with a bounded timeout (#777). Aborts the request via
+   * AbortController when the timeout elapses and maps the abort to a typed
+   * TrustlessWorkTimeoutError so callers can return a safe 504 response.
+   */
+  async function fetchWithTimeout(
+    url: string,
+    init: RequestInit,
+    path: string,
+    requestId?: string,
+  ): Promise<Response> {
+    const timeoutMs = resolveTrustlessWorkTimeoutMs();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...init, signal: controller.signal });
+    } catch (err) {
+      if (controller.signal.aborted) {
+        throw new TrustlessWorkTimeoutError(path, timeoutMs, requestId);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function post<T>(
     apiUrl: string,
     apiKey: string,
@@ -227,45 +481,59 @@ export function createTrustlessWorkClient(): TrustlessWorkClient {
     body: unknown,
     requestId?: string,
   ): Promise<T> {
-    const response = await fetch(`${apiUrl}${path}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": apiKey,
-        ...(requestId ? { "x-request-id": requestId } : {}),
-      },
-      body: JSON.stringify(body),
-    });
-
-    const json = (await response.json().catch(() => ({}))) as { message?: string } & T;
-    if (!response.ok) {
-      throw new TrustlessWorkError(
-        `Trustless Work ${path} failed: ${json.message ?? response.statusText}`,
-        response.status,
+    return breaker.execute(async () => {
+      const response = await fetchWithTimeout(
+        `${apiUrl}${path}`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-api-key": apiKey,
+            ...(requestId ? { "x-request-id": requestId } : {}),
+          },
+          body: JSON.stringify(body),
+        },
+        path,
         requestId,
       );
-    }
-    return json;
+
+      const json = (await response.json().catch(() => ({}))) as { message?: string } & T;
+      if (!response.ok) {
+        throw new TrustlessWorkError(
+          `Trustless Work ${path} failed: ${json.message ?? response.statusText}`,
+          response.status,
+          requestId,
+        );
+      }
+      return json;
+    }, requestId);
   }
 
   async function get<T>(apiUrl: string, apiKey: string, path: string, requestId?: string): Promise<T> {
-    const response = await fetch(`${apiUrl}${path}`, {
-      method: "GET",
-      headers: {
-        "x-api-key": apiKey,
-        ...(requestId ? { "x-request-id": requestId } : {}),
-      },
-    });
-
-    const json = (await response.json().catch(() => ({}))) as { message?: string } & T;
-    if (!response.ok) {
-      throw new TrustlessWorkError(
-        `Trustless Work ${path} failed: ${json.message ?? response.statusText}`,
-        response.status,
+    return breaker.execute(async () => {
+      const response = await fetchWithTimeout(
+        `${apiUrl}${path}`,
+        {
+          method: "GET",
+          headers: {
+            "x-api-key": apiKey,
+            ...(requestId ? { "x-request-id": requestId } : {}),
+          },
+        },
+        path,
         requestId,
       );
-    }
-    return json;
+
+      const json = (await response.json().catch(() => ({}))) as { message?: string } & T;
+      if (!response.ok) {
+        throw new TrustlessWorkError(
+          `Trustless Work ${path} failed: ${json.message ?? response.statusText}`,
+          response.status,
+          requestId,
+        );
+      }
+      return json;
+    }, requestId);
   }
 
   return {
@@ -343,4 +611,5 @@ export function createTrustlessWorkClient(): TrustlessWorkClient {
   };
 }
 
-export const trustlessWorkClient = createTrustlessWorkClient();
+export const trustlessWorkCircuitBreaker = new CircuitBreaker({ name: "trustless-work" });
+export const trustlessWorkClient = createTrustlessWorkClient(trustlessWorkCircuitBreaker);

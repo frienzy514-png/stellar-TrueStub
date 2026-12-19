@@ -16,13 +16,12 @@ File: `.github/workflows/contracts-ci.yml`
   to the workflow file itself).
 - **Steps:**
   1. `actions/checkout`
-  2. Install the pinned Rust toolchain (`1.91.0`, the minimum supported Rust
-     version of `soroban-sdk` 29.0.1) plus the `wasm32-unknown-unknown`
-     target via `dtolnay/rust-toolchain`. Bump it together with `soroban-sdk`.
+  2. Install the Rust toolchain (stable) plus the `wasm32v1-none` target —
+     e.g. via `dtolnay/rust-toolchain` — and the Stellar CLI v25.2.0+.
   3. Cache `~/.cargo/registry`, `~/.cargo/git`, and `contracts/target`, keyed
      on `contracts/Cargo.lock`.
   4. `cd contracts && cargo test`
-  5. `cd contracts && cargo build --target wasm32-unknown-unknown --release`
+  5. `cd contracts && stellar contract build --locked`
 - **Must run against the committed `Cargo.lock`** (no `cargo update` step).
   `contracts/README.md` documents that the lockfile pins `ed25519-dalek` to
   a working version to route around an upstream `soroban-env-host`

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { hasuraRequest } from "../lib/hasura";
+import { requireAdmin } from "../middleware/auth";
 
 const LIST_USERS = `
   query AdminUsers {
@@ -15,6 +16,7 @@ const LIST_USERS = `
 `;
 interface UserRow { id: string; email: string | null; first_name: string | null; last_name: string | null; created_at: string; updated_at: string; }
 export const adminUsersRouter = Router();
+adminUsersRouter.use(requireAdmin);
 adminUsersRouter.get("/", async (_req, res) => {
   try {
     const data = await hasuraRequest<{ users: UserRow[] }>(LIST_USERS);
