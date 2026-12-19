@@ -78,7 +78,6 @@ Defined in a `DataKey` enum and used with `env.storage()`:
   - Validates status is `Funded` and `now <= release_deadline`.
   - Transfers the ticket to the buyer, pays `price` to the seller, and sets
     status to `Released`.
-=======
 
 ## What Trustless Work's hosted escrow covers
 

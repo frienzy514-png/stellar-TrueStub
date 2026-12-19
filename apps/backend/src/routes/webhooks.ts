@@ -6,6 +6,7 @@ import { Sentry } from "../lib/sentry";
 import { NotificationService } from "../services/notification.service";
 import { HasuraService } from "../services/hasura.service";
 import { webhookIpAllowlist } from "../middleware/webhookIpAllowlist";
+import { registerOpenApiRoute } from "../lib/openapi";
 
 /**
  * Trustless Work escrow-status webhook — the single authoritative code path
@@ -316,6 +317,90 @@ const escrowStatusIpAllowlist = webhookIpAllowlist(
   () => env.TRUSTLESS_WORK_WEBHOOK_ALLOWED_IPS,
   "escrow-status"
 );
+
+registerOpenApiRoute({
+  method: "post",
+  path: "/webhooks/escrow-status",
+  tags: ["Webhooks"],
+  summary: "Trustless Work escrow-status webhook",
+  description:
+    "Authoritative code path for updating escrow_transactions.status. " +
+    "Every request must carry a valid HMAC-SHA256 signature of the raw request body, " +
+    "keyed with TRUSTLESS_WORK_WEBHOOK_SECRET. When TRUSTLESS_WORK_WEBHOOK_ALLOWED_IPS " +
+    "is configured, the source IP must also be in that allowlist. Deliveries are " +
+    "deduplicated by event ID so replays are acknowledged without repeating side effects.",
+  security: [{ webhookSignature: [] }],
+  parameters: [
+    {
+      name: "x-trustless-work-signature",
+      in: "header",
+      required: true,
+      description:
+        "Hex-encoded HMAC-SHA256 of the raw request body (an optional `sha256=` prefix is accepted). " +
+        "`x-webhook-signature` and `x-signature` are accepted as aliases.",
+      schema: { type: "string" },
+    },
+  ],
+  requestBody: {
+    required: true,
+    content: {
+      "application/json": {
+        schema: {
+          type: "object",
+          required: ["contractId", "status"],
+          properties: {
+            eventId: { type: "string", description: "Optional explicit delivery/event ID used for dedup." },
+            contractId: { type: "string", description: "Escrow contract identifier." },
+            engagementId: { type: "string", description: "Engagement identifier (defaults to contractId)." },
+            status: {
+              type: "string",
+              description: "Trustless Work escrow status (e.g. created, funded, active, completed, released, disputed, resolved, cancelled, expired, refunded).",
+            },
+            amount: {},
+            currency: {},
+            recipientEmail: { type: "string" },
+            recipientName: { type: "string" },
+            recipientPushToken: { type: "string" },
+            role: { type: "string" },
+          },
+        },
+      },
+    },
+  },
+  responses: {
+    "200": {
+      description: "Escrow status synced (or duplicate delivery acknowledged).",
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean" },
+              duplicate: { type: "boolean" },
+              contractId: { type: "string" },
+              engagementId: { type: "string" },
+              status: { type: "string" },
+              rowsUpdated: { type: "integer" },
+              notifications: {},
+            },
+          },
+        },
+      },
+    },
+    "400": {
+      description: "Malformed request: missing JSON body, missing contractId/status, or unmapped status value.",
+      content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+    },
+    "401": {
+      description: "Missing or invalid webhook signature.",
+      content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+    },
+    "500": {
+      description: "Webhook secret not configured, or a retryable failure while syncing escrow status / recording dedup.",
+      content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+    },
+  },
+});
 
 webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Request, res: Response) => {
   const requestId = getRequestId(req);

@@ -37,8 +37,299 @@ import { AppError } from "../middleware/errorHandler";
 import { trackFinancialOperation } from "../lib/financial-operation-monitor";
 import { getRequestId } from "../middleware/requestLogger";
 import { requireAuth } from "../middleware/auth";
+import { registerOpenApiRoute } from "../lib/openapi";
 
 export const disputesRouter = Router();
+
+const ERROR_RESPONSE_SCHEMA = {
+  type: "object",
+  required: ["error"],
+  properties: {
+    error: {
+      type: "object",
+      required: ["code", "message"],
+      properties: {
+        code: { type: "string" },
+        message: { type: "string" },
+        details: { type: "object", additionalProperties: true },
+      },
+    },
+  },
+} as const;
+
+const DISPUTE_SCHEMA = {
+  type: "object",
+  additionalProperties: true,
+} as const;
+
+const errorResponse = (description: string) => ({
+  description,
+  content: { "application/json": { schema: ERROR_RESPONSE_SCHEMA } },
+});
+
+const disputeResponse = (description: string) => ({
+  description,
+  content: {
+    "application/json": {
+      schema: {
+        type: "object",
+        required: ["dispute"],
+        properties: { dispute: DISPUTE_SCHEMA },
+      },
+    },
+  },
+});
+
+const disputeIdParam = {
+  name: "disputeId",
+  in: "path",
+  required: true,
+  schema: { type: "string" },
+} as const;
+
+const escrowIdParam = {
+  name: "escrowId",
+  in: "path",
+  required: true,
+  schema: { type: "string" },
+} as const;
+
+registerOpenApiRoute({
+  method: "post",
+  path: "/api/disputes",
+  summary: "Open a new dispute",
+  description: "Creates a dispute in the OPEN state. Requires authentication.",
+  tags: ["disputes"],
+  security: [{ bearerAuth: [] }],
+  requestBody: {
+    required: true,
+    content: {
+      "application/json": {
+        schema: {
+          type: "object",
+          required: ["disputeId", "escrowId", "raisedBy", "reason"],
+          properties: {
+            disputeId: { type: "string", minLength: 1 },
+            escrowId: { type: "string", minLength: 1 },
+            raisedBy: { type: "string", minLength: 1 },
+            reason: { type: "string", minLength: 1 },
+          },
+        },
+      },
+    },
+  },
+  responses: {
+    "201": disputeResponse("Dispute created"),
+    "400": errorResponse("Invalid dispute payload (DISPUTE_INVALID_PAYLOAD)"),
+    "401": errorResponse("Authentication required"),
+    "409": errorResponse("Dispute already exists or is already final (DISPUTE_ALREADY_FINAL)"),
+    "422": errorResponse("Invalid state transition (DISPUTE_INVALID_TRANSITION)"),
+  },
+});
+
+registerOpenApiRoute({
+  method: "get",
+  path: "/api/disputes/escrow/{escrowId}",
+  summary: "List disputes for an escrow",
+  tags: ["disputes"],
+  security: [{ bearerAuth: [] }],
+  parameters: [escrowIdParam],
+  responses: {
+    "200": {
+      description: "Disputes for the escrow",
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            required: ["disputes"],
+            properties: { disputes: { type: "array", items: DISPUTE_SCHEMA } },
+          },
+        },
+      },
+    },
+    "401": errorResponse("Authentication required"),
+  },
+});
+
+registerOpenApiRoute({
+  method: "get",
+  path: "/api/disputes/mine",
+  summary: "Paginated dispute history for the authenticated caller",
+  tags: ["disputes"],
+  security: [{ bearerAuth: [] }],
+  parameters: [
+    { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1 } },
+    { name: "offset", in: "query", required: false, schema: { type: "integer", minimum: 0 } },
+  ],
+  responses: {
+    "200": {
+      description: "Paginated disputes",
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            required: ["disputes", "pagination"],
+            properties: {
+              disputes: { type: "array", items: DISPUTE_SCHEMA },
+              pagination: {
+                type: "object",
+                required: ["limit", "offset", "total", "hasMore"],
+                properties: {
+                  limit: { type: "integer" },
+                  offset: { type: "integer" },
+                  total: { type: "integer" },
+                  hasMore: { type: "boolean" },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    "400": errorResponse("Invalid pagination (DISPUTE_INVALID_PAGINATION)"),
+    "401": errorResponse("Authentication required (DISPUTE_UNAUTHENTICATED)"),
+  },
+});
+
+registerOpenApiRoute({
+  method: "get",
+  path: "/api/disputes/sla/breaches",
+  summary: "List ESCALATED disputes past the SLA window",
+  tags: ["disputes"],
+  security: [{ bearerAuth: [] }],
+  responses: {
+    "200": {
+      description: "SLA-breached disputes",
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            required: ["slaMs", "policy", "count", "breaches"],
+            properties: {
+              slaMs: { type: "integer" },
+              policy: { type: "string" },
+              count: { type: "integer" },
+              breaches: {
+                type: "array",
+                items: {
+                  type: "object",
+                  required: ["dispute", "elapsedMs"],
+                  properties: {
+                    dispute: DISPUTE_SCHEMA,
+                    elapsedMs: { type: "integer" },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    "401": errorResponse("Authentication required"),
+  },
+});
+
+registerOpenApiRoute({
+  method: "get",
+  path: "/api/disputes/metrics",
+  summary: "Aggregate dispute metrics",
+  tags: ["disputes"],
+  security: [{ bearerAuth: [] }],
+  parameters: [
+    { name: "from", in: "query", required: false, schema: { type: "string", format: "date-time" } },
+    { name: "to", in: "query", required: false, schema: { type: "string", format: "date-time" } },
+  ],
+  responses: {
+    "200": {
+      description: "Dispute metrics",
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            required: ["metrics"],
+            properties: { metrics: { type: "object", additionalProperties: true } },
+          },
+        },
+      },
+    },
+    "400": errorResponse("Invalid from/to dates (DISPUTE_INVALID_PAYLOAD)"),
+    "401": errorResponse("Authentication required"),
+  },
+});
+
+registerOpenApiRoute({
+  method: "get",
+  path: "/api/disputes/{disputeId}",
+  summary: "Get dispute state",
+  tags: ["disputes"],
+  security: [{ bearerAuth: [] }],
+  parameters: [disputeIdParam],
+  responses: {
+    "200": disputeResponse("Dispute state"),
+    "401": errorResponse("Authentication required"),
+    "404": errorResponse("Dispute not found (DISPUTE_NOT_FOUND)"),
+  },
+});
+
+registerOpenApiRoute({
+  method: "post",
+  path: "/api/disputes/{disputeId}/escalate",
+  summary: "Escalate a dispute (OPEN → ESCALATED)",
+  tags: ["disputes"],
+  security: [{ bearerAuth: [] }],
+  parameters: [disputeIdParam],
+  responses: {
+    "200": disputeResponse("Dispute escalated"),
+    "401": errorResponse("Authentication required"),
+    "404": errorResponse("Dispute not found (DISPUTE_NOT_FOUND)"),
+    "409": errorResponse("Dispute already final (DISPUTE_ALREADY_FINAL)"),
+    "422": errorResponse("Invalid state transition (DISPUTE_INVALID_TRANSITION)"),
+  },
+});
+
+registerOpenApiRoute({
+  method: "post",
+  path: "/api/disputes/{disputeId}/resolve",
+  summary: "Resolve a dispute (OPEN|ESCALATED → RESOLVED)",
+  tags: ["disputes"],
+  security: [{ bearerAuth: [] }],
+  parameters: [disputeIdParam],
+  requestBody: {
+    required: false,
+    content: {
+      "application/json": {
+        schema: {
+          type: "object",
+          properties: { resolution: { type: "string" } },
+        },
+      },
+    },
+  },
+  responses: {
+    "200": disputeResponse("Dispute resolved"),
+    "400": errorResponse("Invalid payload"),
+    "401": errorResponse("Authentication required"),
+    "404": errorResponse("Dispute not found (DISPUTE_NOT_FOUND)"),
+    "409": errorResponse("Dispute already final (DISPUTE_ALREADY_FINAL)"),
+    "422": errorResponse("Invalid state transition (DISPUTE_INVALID_TRANSITION)"),
+  },
+});
+
+registerOpenApiRoute({
+  method: "post",
+  path: "/api/disputes/{disputeId}/withdraw",
+  summary: "Withdraw a dispute (OPEN|ESCALATED → WITHDRAWN)",
+  tags: ["disputes"],
+  security: [{ bearerAuth: [] }],
+  parameters: [disputeIdParam],
+  responses: {
+    "200": disputeResponse("Dispute withdrawn"),
+    "401": errorResponse("Authentication required"),
+    "404": errorResponse("Dispute not found (DISPUTE_NOT_FOUND)"),
+    "409": errorResponse("Dispute already final (DISPUTE_ALREADY_FINAL)"),
+    "422": errorResponse("Invalid state transition (DISPUTE_INVALID_TRANSITION)"),
+  },
+});
 
 // Auth is enforced in the route file itself (matching the users.ts pattern)
 // rather than being applied as mount-time middleware in index.ts (issue #369).

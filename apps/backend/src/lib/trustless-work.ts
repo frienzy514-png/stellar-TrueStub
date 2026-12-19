@@ -117,6 +117,45 @@ export class TrustlessWorkNotConfiguredError extends Error {
 }
 
 /**
+ * Thrown when an outbound Trustless Work request exceeds the configured
+ * timeout (#777). Callers should map this to a safe 504 (Gateway Timeout)
+ * response rather than leaking transport details.
+ */
+export class TrustlessWorkTimeoutError extends TrustlessWorkError {
+  constructor(
+    public readonly path: string,
+    public readonly timeoutMs: number,
+    requestId?: string,
+  ) {
+    super(
+      `Trustless Work ${path} timed out after ${timeoutMs}ms`,
+      504,
+      requestId,
+    );
+    this.name = "TrustlessWorkTimeoutError";
+  }
+}
+
+/**
+ * Default timeout (ms) for outbound Trustless Work requests when
+ * TRUSTLESS_WORK_TIMEOUT_MS is not configured.
+ */
+export const DEFAULT_TRUSTLESS_WORK_TIMEOUT_MS = 15_000;
+
+/**
+ * Resolves the timeout (ms) applied to each outbound Trustless Work request.
+ * Falls back to DEFAULT_TRUSTLESS_WORK_TIMEOUT_MS when unset or invalid.
+ */
+export function resolveTrustlessWorkTimeoutMs(): number {
+  const raw = (env as { TRUSTLESS_WORK_TIMEOUT_MS?: number | string }).TRUSTLESS_WORK_TIMEOUT_MS;
+  const parsed = typeof raw === "number" ? raw : Number(raw);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    return parsed;
+  }
+  return DEFAULT_TRUSTLESS_WORK_TIMEOUT_MS;
+}
+
+/**
  * Raised when a refund has exhausted its bounded retry budget (#329). Callers
  * should surface this as a terminal "needs manual intervention" state instead
  * of attempting the on-chain call again.
@@ -321,7 +360,6 @@ function isBreakerFailure(error: unknown): boolean {
   // Network errors (fetch rejects with TypeError) and anything unexpected.
   return true;
 }
-=======
 
 /**
  * Maximum number of on-chain attempts (initial + retries) for a single refund
@@ -410,6 +448,32 @@ export function createTrustlessWorkClient(
     return explicit ?? getRequestId() ?? undefined;
   }
 
+  /**
+   * Executes a fetch with a bounded timeout (#777). Aborts the request via
+   * AbortController when the timeout elapses and maps the abort to a typed
+   * TrustlessWorkTimeoutError so callers can return a safe 504 response.
+   */
+  async function fetchWithTimeout(
+    url: string,
+    init: RequestInit,
+    path: string,
+    requestId?: string,
+  ): Promise<Response> {
+    const timeoutMs = resolveTrustlessWorkTimeoutMs();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...init, signal: controller.signal });
+    } catch (err) {
+      if (controller.signal.aborted) {
+        throw new TrustlessWorkTimeoutError(path, timeoutMs, requestId);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function post<T>(
     apiUrl: string,
     apiKey: string,
@@ -418,15 +482,20 @@ export function createTrustlessWorkClient(
     requestId?: string,
   ): Promise<T> {
     return breaker.execute(async () => {
-      const response = await fetch(`${apiUrl}${path}`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": apiKey,
-          ...(requestId ? { "x-request-id": requestId } : {}),
+      const response = await fetchWithTimeout(
+        `${apiUrl}${path}`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-api-key": apiKey,
+            ...(requestId ? { "x-request-id": requestId } : {}),
+          },
+          body: JSON.stringify(body),
         },
-        body: JSON.stringify(body),
-      });
+        path,
+        requestId,
+      );
 
       const json = (await response.json().catch(() => ({}))) as { message?: string } & T;
       if (!response.ok) {
@@ -442,13 +511,18 @@ export function createTrustlessWorkClient(
 
   async function get<T>(apiUrl: string, apiKey: string, path: string, requestId?: string): Promise<T> {
     return breaker.execute(async () => {
-      const response = await fetch(`${apiUrl}${path}`, {
-        method: "GET",
-        headers: {
-          "x-api-key": apiKey,
-          ...(requestId ? { "x-request-id": requestId } : {}),
+      const response = await fetchWithTimeout(
+        `${apiUrl}${path}`,
+        {
+          method: "GET",
+          headers: {
+            "x-api-key": apiKey,
+            ...(requestId ? { "x-request-id": requestId } : {}),
+          },
         },
-      });
+        path,
+        requestId,
+      );
 
       const json = (await response.json().catch(() => ({}))) as { message?: string } & T;
       if (!response.ok) {

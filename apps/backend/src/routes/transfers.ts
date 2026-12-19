@@ -32,8 +32,127 @@ import { AppError } from "../middleware/errorHandler";
 import { trackFinancialOperation } from "../lib/financial-operation-monitor";
 import { sendCriticalAlert } from "../services/critical-alert.service";
 import { getRequestId } from "../middleware/requestLogger";
+import { registerRoute } from "../lib/openapi";
 
 export const transfersRouter = Router();
+
+const transferSchema = z.object({
+  transferId: z.string(),
+  escrowId: z.string(),
+  fromOwner: z.string(),
+  toOwner: z.string(),
+  status: z.string(),
+});
+
+const transferResponseSchema = z.object({ transfer: transferSchema });
+
+const errorResponseSchema = z.object({
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    details: z.unknown().optional(),
+  }),
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/transfers/initiate",
+  summary: "Initiate an ownership transfer",
+  tags: ["Transfers"],
+  security: [{ bearerAuth: [] }],
+  requestBody: {
+    required: true,
+    content: {
+      "application/json": {
+        schema: initiateSchema,
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: "Transfer initiated",
+      content: { "application/json": { schema: transferResponseSchema } },
+    },
+    400: {
+      description: "Invalid initiate transfer payload",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+    401: {
+      description: "Authentication required",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/transfers/{transferId}/accept",
+  summary: "Accept an ownership transfer",
+  tags: ["Transfers"],
+  security: [{ bearerAuth: [] }],
+  parameters: [
+    { name: "transferId", in: "path", required: true, schema: z.string() },
+  ],
+  responses: {
+    200: {
+      description: "Transfer accepted",
+      content: { "application/json": { schema: transferResponseSchema } },
+    },
+    401: {
+      description: "Authentication required",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+    404: {
+      description: "Transfer not found",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/transfers/{transferId}/cancel",
+  summary: "Cancel an ownership transfer",
+  tags: ["Transfers"],
+  security: [{ bearerAuth: [] }],
+  parameters: [
+    { name: "transferId", in: "path", required: true, schema: z.string() },
+  ],
+  responses: {
+    200: {
+      description: "Transfer cancelled",
+      content: { "application/json": { schema: transferResponseSchema } },
+    },
+    401: {
+      description: "Authentication required",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+    404: {
+      description: "Transfer not found",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/transfers/{transferId}",
+  summary: "Get an ownership transfer by ID",
+  tags: ["Transfers"],
+  parameters: [
+    { name: "transferId", in: "path", required: true, schema: z.string() },
+  ],
+  responses: {
+    200: {
+      description: "Transfer found",
+      content: { "application/json": { schema: transferResponseSchema } },
+    },
+    404: {
+      description: "Transfer not found",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+  },
+});
 
 const initiateSchema = z.object({
   transferId: z.string().min(1, "transferId is required"),

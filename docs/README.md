@@ -36,6 +36,7 @@ _Last audited: 2026-10-18 (issue #376)._
 | [PERSISTENCE_CUTOVER_VERIFICATION.md](PERSISTENCE_CUTOVER_VERIFICATION.md) | Living (runbook) | Added 2026-11-20 (#600). Zero-data-loss procedure for the in-memory → Postgres cutover. |
 | [PERSISTENCE_MIGRATION_CI_COVERAGE.md](PERSISTENCE_MIGRATION_CI_COVERAGE.md) | Living (checklist) | Added 2026-11-20 (#599). Confirms new persistence migrations are really exercised by migration CI. |
 | [ANALYTICS_ACCESS_MODEL.md](ANALYTICS_ACCESS_MODEL.md) | Living | Added 2026-11-21 (#630). Records that `/api/analytics` is intentionally platform-wide and admin-only. |
+| [openapi.yaml](openapi.yaml) | Living | Added (#775). OpenAPI 3.0 spec for the public backend HTTP routes (health, listings, disputes, transfers, refunds, webhooks), including auth requirements and error shapes. |
 | [BACKEND_README_TEST_COVERAGE.md](BACKEND_README_TEST_COVERAGE.md) | Snapshot (2026-11-20) | Added (#601). Every backend README claim mapped to its test, with gaps. |
 | [ACCESSIBILITY_AUDIT.md](ACCESSIBILITY_AUDIT.md) | Snapshot (2026-08-25) | Banner added. Recommendations still open. |
 | [DUPLICATE_BASENAMES.md](DUPLICATE_BASENAMES.md) | Snapshot (generated) | Banner added. The script and CI check are the living source. |

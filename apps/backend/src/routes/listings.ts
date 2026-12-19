@@ -4,6 +4,7 @@ import { assessListingRisk } from "../services/listing-fraud.service";
 import { listingAlertService } from "../services/listing-alert.service";
 import { registerRoute } from "../openapi/registry";
 import { requireAuthForWrites } from "../middleware/auth";
+import { z as zod } from "zod";
 import { HasuraService } from "../services/hasura.service";
 import { cleanupListingDependentDocuments } from "../services/listing-deletion.service";
 import {
@@ -44,7 +45,6 @@ function listingMetadataString(field: ListingMetadataField, options: { required?
     });
   return options.required ? base : base.optional();
 }
-=======
 
 // Auth for write methods (POST/PATCH/DELETE) is enforced in the route file
 // itself (matching the users.ts pattern) rather than being applied as
@@ -79,11 +79,31 @@ const riskCheckSchema = z.object({
   existingListings: z.array(listingSchema).default([]),
 });
 
+const errorResponseSchema = zod.object({
+  error: zod.string(),
+  code: zod.string().optional(),
+  details: zod.unknown().optional(),
+});
+
+const riskAssessmentSchema = zod.object({
+  score: zod.number(),
+  level: zod.string(),
+  reasons: zod.array(zod.string()).optional(),
+}).passthrough();
+
 registerRoute({
   method: "post",
   path: "/api/listings/risk-check",
   summary: "Assess fraud risk for a listing",
+  description:
+    "Evaluates a candidate listing against existing listings and returns a fraud risk assessment. Requires a Bearer JWT for write methods.",
+  auth: "bearer",
   request: { body: riskCheckSchema },
+  responses: {
+    200: { description: "Risk assessment result", schema: riskAssessmentSchema },
+    400: { description: "Invalid listing risk-check payload", schema: errorResponseSchema },
+    401: { description: "Missing or invalid Bearer JWT", schema: errorResponseSchema },
+  },
 });
 
 listingsRouter.post("/risk-check", (req, res) => {
@@ -107,11 +127,25 @@ const createListingSchema = z.object({
   status: listingMetadataString("status"),
 });
 
+const createListingResponseSchema = zod.object({
+  listing: createListingSchema,
+  notifiedSearchIds: zod.array(zod.string()),
+  savedSearchMatches: zod.array(zod.unknown()),
+});
+
 registerRoute({
   method: "post",
   path: "/api/listings",
   summary: "Create a listing and notify matching saved searches",
+  description:
+    "Creates a listing and notifies owners of matching saved searches. Requires a Bearer JWT.",
+  auth: "bearer",
   request: { body: createListingSchema },
+  responses: {
+    201: { description: "Listing created", schema: createListingResponseSchema },
+    400: { description: "Invalid listing payload", schema: errorResponseSchema },
+    401: { description: "Missing or invalid Bearer JWT", schema: errorResponseSchema },
+  },
 });
 
 // #187 — a newly created listing triggers alerts for matching saved searches.
@@ -139,11 +173,28 @@ const updateListingSchema = z.object({
   status: listingMetadataString("status"),
 });
 
+const updateListingResponseSchema = zod.object({
+  listingId: zod.string(),
+  notified: zod.unknown(),
+});
+
 registerRoute({
   method: "patch",
   path: "/api/listings/{id}",
   summary: "Update a listing and notify watchers",
+  description:
+    "Updates a listing and notifies watchers. Rejected with 409 when an active or completed escrow locks the listing. Requires a Bearer JWT.",
+  auth: "bearer",
   request: { params: z.object({ id: z.string() }), body: updateListingSchema },
+  responses: {
+    200: { description: "Listing updated", schema: updateListingResponseSchema },
+    400: { description: "Invalid listing update", schema: errorResponseSchema },
+    401: { description: "Missing or invalid Bearer JWT", schema: errorResponseSchema },
+    409: {
+      description: "Listing has an active or completed escrow (LISTING_ESCROW_LOCKED)",
+      schema: errorResponseSchema,
+    },
+  },
 });
 
 // #406 — escrow states that lock a listing's price/terms. Once a buyer has
@@ -200,7 +251,16 @@ registerRoute({
   method: "delete",
   path: "/api/listings/{id}",
   summary: "Delete a listing when no escrow or dispute references it",
+  description:
+    "Deletes a listing and cleans up dependent documents. Requires a Bearer JWT; the authenticated user must own the listing.",
+  auth: "bearer",
   request: { params: z.object({ id: z.coerce.number().int().positive() }) },
+  responses: {
+    204: { description: "Listing deleted" },
+    400: { description: "Invalid listing id", schema: errorResponseSchema },
+    401: { description: "Missing or invalid Bearer JWT", schema: errorResponseSchema },
+    404: { description: "Listing not found", schema: errorResponseSchema },
+  },
 });
 
 listingsRouter.delete("/:id", async (req, res, next) => {
