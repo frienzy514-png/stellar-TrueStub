@@ -32,6 +32,7 @@ import { AppError } from "../middleware/errorHandler";
 import { trackFinancialOperation } from "../lib/financial-operation-monitor";
 import { sendCriticalAlert } from "../services/critical-alert.service";
 import { getRequestId } from "../middleware/requestLogger";
+import { isValidStellarAddress } from "../lib/stellar-address";
 
 export const transfersRouter = Router();
 
@@ -40,6 +41,19 @@ const initiateSchema = z.object({
   escrowId: z.string().min(1, "escrowId is required"),
   toOwner: z.string().min(1, "toOwner is required"),
 });
+
+/**
+ * Validate Stellar address fields before any downstream service is invoked.
+ * Returns the name of the first invalid field (never echoing raw input).
+ */
+function findInvalidStellarAddress(fields: Record<string, string>): string | null {
+  for (const [field, value] of Object.entries(fields)) {
+    if (!isValidStellarAddress(value)) {
+      return field;
+    }
+  }
+  return null;
+}
 
 /**
  * Derive the caller's verified identity from the Firebase token decoded by
@@ -66,6 +80,19 @@ transfersRouter.post("/initiate", async (req: Request, res: Response) => {
         code: "TRANSFER_INVALID_PAYLOAD",
         message: "Invalid initiate transfer payload",
         details: parsed.error.flatten(),
+      },
+    });
+  }
+
+  const invalidField = findInvalidStellarAddress({
+    toOwner: parsed.data.toOwner,
+    escrowId: parsed.data.escrowId,
+  });
+  if (invalidField) {
+    return res.status(400).json({
+      error: {
+        code: "TRANSFER_INVALID_ADDRESS",
+        message: `Invalid Stellar address in field "${invalidField}". Provide a valid Stellar account or contract address.`,
       },
     });
   }
