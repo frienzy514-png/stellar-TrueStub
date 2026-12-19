@@ -11,23 +11,43 @@
  *   RATE_LIMIT_MAX        — max requests per window per IP (default: 20)
  */
 import rateLimit from "express-rate-limit";
+import type { Request, Response } from "express";
 import { env } from "../config/env";
 
-export const authRateLimiter = rateLimit({
+/**
+ * Shared 429 handler for every rate-limited route (#789).
+ *
+ * express-rate-limit emits the RateLimit-* headers (draft-7) before invoking
+ * this handler; we additionally set Retry-After so clients get a consistent
+ * set of headers regardless of which limiter rejected the request.
+ */
+export function rateLimitHandler(req: Request, res: Response): void {
+  const resetTime = (req as Request & { rateLimit?: { resetTime?: Date } })
+    .rateLimit?.resetTime;
+  const retryAfterSeconds = resetTime
+    ? Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000))
+    : Math.ceil(env.RATE_LIMIT_WINDOW_MS / 1000);
+
+  res.setHeader("Retry-After", String(retryAfterSeconds));
+  res.status(429).json({
+    error: {
+      code: "RATE_LIMIT_EXCEEDED",
+      message: "Too many requests. Please try again later.",
+    },
+  });
+}
+
+/** Shared options so every limiter emits identical headers. */
+export const sharedRateLimitOptions = {
   windowMs: env.RATE_LIMIT_WINDOW_MS,
   max: env.RATE_LIMIT_MAX,
-  standardHeaders: "draft-7", // Return rate-limit info in RateLimit-* headers
+  standardHeaders: "draft-7" as const, // Return rate-limit info in RateLimit-* headers
   legacyHeaders: false,
+  handler: rateLimitHandler,
+};
 
-  // Return a consistent JSON error shape matching the rest of the API.
-  handler(_req, res) {
-    res.status(429).json({
-      error: {
-        code: "RATE_LIMIT_EXCEEDED",
-        message: "Too many requests. Please try again later.",
-      },
-    });
-  },
+export const authRateLimiter = rateLimit({
+  ...sharedRateLimitOptions,
 
   // Skip rate limiting in test environments so tests aren't flaky.
   skip() {
@@ -42,18 +62,7 @@ const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  * requests, listing creation, transfers, etc. Reads are not throttled.
  */
 export const writeRateLimiter = rateLimit({
-  windowMs: env.RATE_LIMIT_WINDOW_MS,
-  max: env.RATE_LIMIT_MAX,
-  standardHeaders: "draft-7",
-  legacyHeaders: false,
-  handler(_req, res) {
-    res.status(429).json({
-      error: {
-        code: "RATE_LIMIT_EXCEEDED",
-        message: "Too many requests. Please try again later.",
-      },
-    });
-  },
+  ...sharedRateLimitOptions,
   skip(req) {
     return env.NODE_ENV === "test" || READ_METHODS.has(req.method);
   },

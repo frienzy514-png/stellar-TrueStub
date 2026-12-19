@@ -21,6 +21,35 @@ import { getCorrelationId as getRequestId } from "../middleware/requestLogger";
 
 const isDev = env.NODE_ENV === "development";
 
+/**
+ * Sensitive fields that must never be written to log sinks, regardless of
+ * environment. Applied to every logger (dev and prod) so accidental logging
+ * of credentials/secrets is always censored.
+ */
+const REDACT_PATHS = [
+  "req.headers.authorization",
+  "req.headers.cookie",
+  "req.headers['x-webhook-secret']",
+  "headers.authorization",
+  "headers.cookie",
+  "headers['x-webhook-secret']",
+  "authorization",
+  "cookie",
+  "x-webhook-secret",
+  "xWebhookSecret",
+  "*.password",
+  "*.secret",
+  "*.token",
+  "*.authorization",
+  "*.cookie",
+  "*.apiKey",
+  "*.api_key",
+  "*.x-webhook-secret",
+  "password",
+  "secret",
+  "token",
+];
+
 export const logger = pino({
   level: env.LOG_LEVEL,
   // Attach the current request correlation ID (if any) to every log line.
@@ -29,6 +58,12 @@ export const logger = pino({
   mixin() {
     const requestId = getRequestId();
     return requestId ? { requestId } : {};
+  },
+  // Redact sensitive fields in ALL environments so they are never written to
+  // log sinks even if accidentally passed to the logger.
+  redact: {
+    paths: REDACT_PATHS,
+    censor: "[REDACTED]",
   },
   ...(isDev
     ? {
@@ -41,18 +76,7 @@ export const logger = pino({
           },
         },
       }
-    : {
-        // Production: structured JSON. Redact sensitive fields so they are
-        // never written to log sinks even if accidentally passed to logger.
-        redact: {
-          paths: [
-            "req.headers.authorization",
-            "req.headers.cookie",
-            "*.password",
-            "*.secret",
-            "*.token",
-          ],
-          censor: "[REDACTED]",
-        },
-      }),
+    : {}),
 });
+
+export default logger;
