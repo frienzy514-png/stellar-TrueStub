@@ -92,6 +92,27 @@ When a new required variable is added to `src/config/env.ts`, add it to the
 `backend` service in `docker-compose.yml`, the root `.env.example`, and this
 table.
 
+## API documentation (OpenAPI)
+
+The public HTTP API is documented by an OpenAPI 3.0 spec generated from
+`src/lib/openapi.ts` and served by the backend at `GET /openapi.json` (no auth
+required). It covers the health, listings, disputes, transfers, refunds,
+webhooks and changelog routes, including each route's authentication
+requirements (Firebase bearer token, HMAC signature, or none) and the shared
+error response shape (`{ error: { code, message, details? } }`).
+
+```bash
+# View the spec from a running backend
+curl http://localhost:4000/openapi.json | jq .
+
+# Regenerate the static copy in docs/ after changing src/lib/openapi.ts
+yarn --cwd apps/backend openapi:generate
+```
+
+The generated spec is committed at [`docs/openapi.json`](../../docs/openapi.json).
+When you add or change a route, update `src/lib/openapi.ts` and regenerate the
+spec in the same PR.
+
 ## Talking to Hasura
 
 There is one path from backend code to Hasura, in two layers:
