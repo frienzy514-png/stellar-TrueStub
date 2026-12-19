@@ -73,7 +73,108 @@ export const TRANSFER_ERROR_CODES = {
   ALREADY_FINALIZED: "TRANSFER_ALREADY_FINALIZED",
   INVALID_PAYLOAD: "TRANSFER_INVALID_PAYLOAD",
   CONFLICT: "TRANSFER_CONFLICT",
+  IDEMPOTENCY_CONFLICT: "TRANSFER_IDEMPOTENCY_CONFLICT",
 } as const;
+
+/**
+ * Stored idempotency record for transfer creation (#773).
+ * `fingerprint` is a stable hash of the request payload; `transferId` points
+ * at the transfer created by the original request.
+ */
+export interface TransferIdempotencyRecord {
+  idempotencyKey: string;
+  fingerprint: string;
+  transferId: string;
+  createdAt: string;
+}
+
+export interface TransferIdempotencyStore {
+  get(idempotencyKey: string): Promise<TransferIdempotencyRecord | undefined>;
+  /**
+   * Atomically inserts an idempotency record. Must throw
+   * `AppError(409, TRANSFER_ERROR_CODES.IDEMPOTENCY_CONFLICT, ...)` when the
+   * key already exists.
+   */
+  insertIfAbsent(record: TransferIdempotencyRecord): Promise<void>;
+}
+
+interface TransferIdempotencyRow {
+  idempotency_key: string;
+  fingerprint: string;
+  transfer_id: string;
+  created_at: string | Date;
+}
+
+export class PostgresTransferIdempotencyStore implements TransferIdempotencyStore {
+  async get(idempotencyKey: string): Promise<TransferIdempotencyRecord | undefined> {
+    const result = await queryWithTimeout<TransferIdempotencyRow>(
+      `SELECT idempotency_key, fingerprint, transfer_id, created_at
+         FROM transfer_idempotency_keys
+        WHERE idempotency_key = $1`,
+      [idempotencyKey]
+    );
+    const row = result.rows[0];
+    if (!row) return undefined;
+    return {
+      idempotencyKey: row.idempotency_key,
+      fingerprint: row.fingerprint,
+      transferId: row.transfer_id,
+      createdAt: toIso(row.created_at),
+    };
+  }
+
+  async insertIfAbsent(record: TransferIdempotencyRecord): Promise<void> {
+    const result = await queryWithTimeout<{ idempotency_key: string }>(
+      `INSERT INTO transfer_idempotency_keys
+         (idempotency_key, fingerprint, transfer_id, created_at)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (idempotency_key) DO NOTHING
+       RETURNING idempotency_key`,
+      [
+        record.idempotencyKey,
+        record.fingerprint,
+        record.transferId,
+        record.createdAt,
+      ]
+    );
+
+    if (result.rowCount === 0) {
+      throw new AppError(
+        409,
+        TRANSFER_ERROR_CODES.IDEMPOTENCY_CONFLICT,
+        `Idempotency key ${record.idempotencyKey} already exists`
+      );
+    }
+  }
+}
+
+export class InMemoryTransferIdempotencyStore implements TransferIdempotencyStore {
+  private readonly records = new Map<string, TransferIdempotencyRecord>();
+
+  async get(idempotencyKey: string): Promise<TransferIdempotencyRecord | undefined> {
+    return this.records.get(idempotencyKey);
+  }
+
+  async insertIfAbsent(record: TransferIdempotencyRecord): Promise<void> {
+    if (this.records.has(record.idempotencyKey)) {
+      throw new AppError(
+        409,
+        TRANSFER_ERROR_CODES.IDEMPOTENCY_CONFLICT,
+        `Idempotency key ${record.idempotencyKey} already exists`
+      );
+    }
+    this.records.set(record.idempotencyKey, record);
+  }
+}
+
+function computeTransferFingerprint(payload: {
+  escrowId: string;
+  fromOwner: string;
+  toOwner: string;
+}): string {
+  // Stable, order-independent fingerprint of the semantically relevant fields.
+  return JSON.stringify([payload.escrowId, payload.fromOwner, payload.toOwner]);
+}
 
 // ── Postgres store ─────────────────────────────────────────────────────────
 
@@ -219,11 +320,19 @@ export class PostgresOwnershipStore implements OwnershipStore {
 // ── Service ────────────────────────────────────────────────────────────────
 
 export class OwnershipTransferService {
-  constructor(private readonly store: OwnershipStore = new PostgresOwnershipStore()) {}
+  constructor(
+    private readonly store: OwnershipStore = new PostgresOwnershipStore(),
+    private readonly idempotencyStore: TransferIdempotencyStore = new PostgresTransferIdempotencyStore()
+  ) {}
 
   /**
    * Initiates a new ownership transfer (PENDING state).
    * Duplicate transferIds are rejected with 409 TRANSFER_CONFLICT.
+   *
+   * Idempotency (#773): when `idempotencyKey` is supplied, a retry with the
+   * same key and identical payload returns the originally created transfer
+   * without creating duplicate side effects. Reusing the key with a different
+   * payload throws 409 TRANSFER_IDEMPOTENCY_CONFLICT.
    */
   async initiateTransfer(payload: {
     transferId: string;
@@ -231,8 +340,9 @@ export class OwnershipTransferService {
     fromOwner: string;
     toOwner: string;
     requestId?: string;
+    idempotencyKey?: string;
   }): Promise<OwnershipTransfer> {
-    const { transferId, escrowId, fromOwner, toOwner } = payload;
+    const { transferId, escrowId, fromOwner, toOwner, idempotencyKey } = payload;
 
     if (!transferId || !escrowId || !fromOwner || !toOwner) {
       throw new AppError(
@@ -243,6 +353,14 @@ export class OwnershipTransferService {
     }
 
     const requestId = payload.requestId ?? getRequestId();
+    const fingerprint = computeTransferFingerprint({ escrowId, fromOwner, toOwner });
+
+    if (idempotencyKey) {
+      const existing = await this.idempotencyStore.get(idempotencyKey);
+      if (existing) {
+        return this.resolveIdempotentReplay(existing, fingerprint, requestId, transferId);
+      }
+    }
 
     const record: OwnershipTransfer = {
       transferId,
@@ -259,6 +377,7 @@ export class OwnershipTransferService {
       escrowId,
       fromOwner,
       toOwner,
+      idempotencyKey,
     }, "ownership-transfer.initiate.attempt");
 
     try {
@@ -282,6 +401,30 @@ export class OwnershipTransferService {
       throw err;
     }
 
+    if (idempotencyKey) {
+      try {
+        await this.idempotencyStore.insertIfAbsent({
+          idempotencyKey,
+          fingerprint,
+          transferId,
+          createdAt: record.initiatedAt,
+        });
+      } catch (err) {
+        // A concurrent request with the same key won the race. Resolve it as
+        // an idempotent replay (or conflict) rather than surfacing a raw error.
+        if (
+          err instanceof AppError &&
+          err.code === TRANSFER_ERROR_CODES.IDEMPOTENCY_CONFLICT
+        ) {
+          const winner = await this.idempotencyStore.get(idempotencyKey);
+          if (winner) {
+            return this.resolveIdempotentReplay(winner, fingerprint, requestId, transferId);
+          }
+        }
+        throw err;
+      }
+    }
+
     logger.info({
       requestId,
       transferId,
@@ -290,6 +433,53 @@ export class OwnershipTransferService {
     }, "ownership-transfer.initiate.success");
 
     return record;
+  }
+
+  /**
+   * Resolves a request whose idempotency key already has a stored record.
+   * Matching fingerprint → return the original transfer (no new side effects).
+   * Mismatched fingerprint → 409 TRANSFER_IDEMPOTENCY_CONFLICT.
+   */
+  private async resolveIdempotentReplay(
+    existing: TransferIdempotencyRecord,
+    fingerprint: string,
+    requestId: string,
+    requestedTransferId: string
+  ): Promise<OwnershipTransfer> {
+    if (existing.fingerprint !== fingerprint) {
+      logger.warn({
+        requestId,
+        idempotencyKey: existing.idempotencyKey,
+        requestedTransferId,
+      }, "ownership-transfer.initiate.idempotency-conflict");
+      Sentry.captureEvent({
+        message: "ownership-transfer.initiate.idempotency-conflict",
+        level: "warning",
+        tags: { requestId, idempotencyKey: existing.idempotencyKey },
+      });
+      throw new AppError(
+        409,
+        TRANSFER_ERROR_CODES.IDEMPOTENCY_CONFLICT,
+        `Idempotency key ${existing.idempotencyKey} was already used with a different payload`
+      );
+    }
+
+    const original = await this.store.get(existing.transferId);
+    if (!original) {
+      throw new AppError(
+        409,
+        TRANSFER_ERROR_CODES.IDEMPOTENCY_CONFLICT,
+        `Idempotency key ${existing.idempotencyKey} references missing transfer ${existing.transferId}`
+      );
+    }
+
+    logger.info({
+      requestId,
+      idempotencyKey: existing.idempotencyKey,
+      transferId: original.transferId,
+    }, "ownership-transfer.initiate.idempotent-replay");
+
+    return original;
   }
 
   /**
