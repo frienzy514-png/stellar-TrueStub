@@ -11,7 +11,9 @@ stellar-TrueStub/
 ```
 
 `docs/PIPELINE.md` documents the CI/CD secrets and quality-check pipeline;
-this doc covers where each workspace actually runs.
+this doc covers where each workspace actually runs. For the step-by-step
+pre-deploy, smoke-test, and rollback procedure for staging and production,
+see [`docs/RELEASE_CHECKLIST.md`](./RELEASE_CHECKLIST.md).
 
 ## `apps/frontend` → Vercel
 

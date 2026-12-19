@@ -2,6 +2,10 @@
 
 Node/TypeScript backend for the ticket-resale platform.
 
+For the staging and production release procedure (pre-deploy checks,
+environment/secrets, migrations, health checks, smoke tests, and rollback),
+see [`docs/RELEASE_CHECKLIST.md`](../../docs/RELEASE_CHECKLIST.md).
+
 > **Operational warning:** Run exactly one backend instance. Refund claim
 > idempotency state and changelog entries are held in memory: they are not
 > shared across replicas and are lost on restart, including an in-flight
