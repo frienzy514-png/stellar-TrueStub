@@ -215,10 +215,20 @@ export const MAX_REFUND_ATTEMPTS = 5;
 
 const claimSchema = z.object({
   refundId: z.string().min(1, "refundId is required"),
-  escrowId: z.string().min(1, "escrowId is required"),
+  escrowId: z
+    .string()
+    .min(1, "escrowId is required")
+    .refine((value) => isValidStellarAddress(value, "contract"), {
+      message: "escrowId must be a valid Stellar contract address",
+    }),
   amount: z.union([z.string(), z.number()]).optional(),
   currency: z.string().optional(),
-  refundTo: z.string().regex(/^[GC][A-Z2-7]{55}$/, "refundTo must be a Stellar address"),
+  refundTo: z
+    .string()
+    .min(1, "refundTo is required")
+    .refine((value) => isValidStellarAddress(value, "account"), {
+      message: "refundTo must be a valid Stellar account address",
+    }),
   escrowType: z.enum(["single-release", "multi-release"]).optional(),
   milestoneIndex: z.string().optional(),
 });
@@ -261,11 +271,16 @@ function getRequestId(req: Request): string {
 refundsRouter.post("/claim", async (req: Request, res: Response, next: NextFunction) => {
   const parsed = claimSchema.safeParse(req.body);
   if (!parsed.success) {
+    // Never echo raw address input back to the caller — report only the
+    // offending field names and safe, actionable messages.
+    const invalidFields = Array.from(
+      new Set(parsed.error.issues.map((issue) => String(issue.path[0] ?? "payload"))),
+    );
     return res.status(400).json({
       error: {
         code: "REFUND_INVALID_PAYLOAD",
-        message: "Invalid refund claim payload",
-        details: parsed.error.flatten(),
+        message: `Invalid refund claim payload: ${invalidFields.join(", ")}`,
+        fields: invalidFields,
       },
     });
   }

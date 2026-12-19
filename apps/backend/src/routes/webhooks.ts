@@ -420,6 +420,8 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
       undefined,
       "config.secret_missing"
     );
+    webhookMetrics.incFailed();
+    recordLatency();
     return res.status(500).json({ error: "Webhook secret is not configured" });
   }
 
@@ -508,6 +510,8 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
       },
       extra: { status },
     });
+    webhookMetrics.incInvalid();
+    recordLatency();
     return res.status(400).json({ error: `Unknown status: ${status}` });
   }
 
@@ -555,6 +559,8 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
       step: "escrow_status.update",
     });
     captureDeliveryFailure(err, contractId, "escrow_status.update", resolvedEngagementId);
+    webhookMetrics.incFailed();
+    recordLatency();
     return res.status(500).json({ error: "Failed to sync escrow status" });
   }
 
@@ -585,6 +591,8 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
       step: "escrow_status.dedup",
     });
     captureDeliveryFailure(err, contractId, "escrow_status.dedup", resolvedEngagementId);
+    webhookMetrics.incFailed();
+    recordLatency();
     return res.status(500).json({ error: "Failed to process webhook delivery" });
   }
 
@@ -657,6 +665,9 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
     status,
     normalizedStatus,
   });
+
+  webhookMetrics.incAccepted();
+  recordLatency();
 
   return res.status(200).json({
     success: true,

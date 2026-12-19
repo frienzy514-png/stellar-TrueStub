@@ -51,8 +51,14 @@ export function createApp(): Express {
   app.use(helmetMiddleware);
   app.use(corsMiddleware);
   app.use(requestLogger);
-  // Keep the raw bytes for HMAC-verified webhooks (see routes/webhooks.ts).
-  app.use(express.json({ verify: captureRawBody }));
+  // #798 — explicit, env-configurable request body size limits for all write
+  // routes. Oversized payloads are rejected by body-parser with 413
+  // (Payload Too Large) before any route handler runs; the error handler maps
+  // that to a consistent JSON response. The same cap applies to urlencoded
+  // bodies and to the raw bytes captured for HMAC-verified webhooks.
+  const bodySizeLimit = env.BODY_SIZE_LIMIT;
+  app.use(express.json({ limit: bodySizeLimit, verify: captureRawBody }));
+  app.use(express.urlencoded({ limit: bodySizeLimit, extended: true }));
   app.use("/api/auth", authRateLimiter);
   app.use("/api/auth/recovery-codes", recoveryCodesRouter);
   app.use("/health", healthRouter);

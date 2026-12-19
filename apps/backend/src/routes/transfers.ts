@@ -200,6 +200,19 @@ transfersRouter.post("/initiate", async (req: Request, res: Response) => {
     });
   }
 
+  const invalidField = findInvalidStellarAddress({
+    toOwner: parsed.data.toOwner,
+    escrowId: parsed.data.escrowId,
+  });
+  if (invalidField) {
+    return res.status(400).json({
+      error: {
+        code: "TRANSFER_INVALID_ADDRESS",
+        message: `Invalid Stellar address in field "${invalidField}". Provide a valid Stellar account or contract address.`,
+      },
+    });
+  }
+
   const requestId = getRequestId(req);
   const idempotencyKey = getIdempotencyKey(req);
 

@@ -4,6 +4,7 @@ import { env } from "../config/env";
 import { checkDisputeResolverBalance } from "../services/dispute-resolver-balance.service";
 import { checkDeepHealth } from "../services/deep-health.service";
 import { sampleInMemoryStoreSizes } from "../services/in-memory-store-monitor";
+import { renderWebhookMetrics } from "../services/webhook-metrics.service";
 
 export const healthRouter = Router();
 
@@ -199,4 +200,23 @@ registerRoute({
  */
 healthRouter.get("/stores", (_req, res) => {
   res.json(sampleInMemoryStoreSizes());
+});
+
+/**
+ * GET /health/metrics — Prometheus text exposition of webhook metrics (issue #797).
+ *
+ * Exporter approach: metrics are held in-process (see webhook-metrics.service)
+ * and rendered on demand in Prometheus text format (version 0.0.4). Scrape this
+ * endpoint directly with a Prometheus `scrape_configs` job, or scrape it via
+ * any Prometheus-compatible agent. Like the other /health endpoints it is
+ * intentionally unauthenticated so monitoring agents can poll it without
+ * credentials; restrict access at the network/ingress layer if required.
+ *
+ * Exposed series:
+ *   truestub_webhook_events_total{outcome="accepted|duplicate|invalid|failed"}
+ *   truestub_webhook_processing_latency_seconds_{sum,count}
+ */
+healthRouter.get("/metrics", (_req, res) => {
+  res.set("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+  res.send(renderWebhookMetrics());
 });
