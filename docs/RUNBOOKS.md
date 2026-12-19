@@ -16,6 +16,7 @@ no prior context on this codebase should be able to follow it.
 - [Stuck or failed refunds](#stuck-or-failed-refunds)
 - [Double refund detected](#double-refund-detected)
 - [Lost dispute state after a restart](#lost-dispute-state-after-a-restart)
+- [Health probes: `/health` vs `/health/deep`](#health-probes-health-vs-healthdeep)
 
 _Last checked against the code: 2026-10-18 (`apps/backend/src/routes/refunds.ts`,
 `apps/backend/src/services/refund.service.ts`,
@@ -339,3 +340,79 @@ state there while investigating.
 - Tell the affected users the outcome in writing.
 - Use [Pre-restart checklist](DEPLOYMENT.md#pre-restart-checklist) when a
   restart could affect other process-local state, especially refund claims.
+
+---
+
+## Health probes: `/health` vs `/health/deep`
+
+The backend exposes two health endpoints (`apps/backend/src/routes/health.ts`).
+They answer different questions and must not be swapped:
+
+| Endpoint | Purpose | Checks dependencies? | Status codes |
+| --- | --- | --- | --- |
+| `GET /health` | **Liveness** — is the process up and serving HTTP? | No. No DB, Hasura, or network calls. | `200` while the process is alive. |
+| `GET /health/deep` | **Readiness / dependency** — can the process serve real traffic? | Yes: Postgres and Hasura. | `200` when healthy **or degraded**, `503` when **down**. |
+
+### When to use which
+
+- **Liveness probe → `/health`.** A liveness failure makes the orchestrator
+  kill and restart the container. Because `/health` does no dependency
+  checks, a Postgres or Hasura outage will **not** trigger a restart loop.
+  Never point a liveness probe at `/health/deep`: a dependency blip would
+  restart every replica at once and make the outage worse.
+- **Readiness probe → `/health/deep`.** A readiness failure removes the
+  instance from the load balancer / Service endpoints without killing it.
+  Traffic resumes automatically once dependencies recover.
+
+### Degraded vs down behavior
+
+`/health/deep` reports a per-dependency status for Postgres and Hasura:
+
+- **Healthy** — all dependencies reachable → `200`.
+- **Degraded** — at least one dependency is slow or partially failing, but
+  the service can still do useful work → `200` (the body lists which
+  dependency is degraded). Readiness **passes by default**, so traffic keeps
+  flowing. If your platform should stop routing during degradation, add a
+  check on the response body (e.g. `jq -e '.status == "healthy"'`) or treat
+  degraded as a separate alert rather than a probe failure.
+- **Down** — a required dependency is unreachable → `503`. Readiness fails
+  and the instance is removed from rotation until the dependency recovers.
+  Liveness (`/health`) still returns `200`, so the process is not restarted.
+
+### Example: Kubernetes
+
+```yaml
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 3001
+  initialDelaySeconds: 10
+  periodSeconds: 15
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /health/deep
+    port: 3001
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+```
+
+### Example: Docker / container platforms
+
+```dockerfile
+# Liveness only — cheap, no dependency calls.
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+  CMD wget -qO- http://localhost:3001/health || exit 1
+```
+
+For platforms that distinguish readiness (e.g. ECS task health checks,
+Cloud Run startup probes), point the readiness/startup check at
+`/health/deep` and keep the liveness check on `/health`. A `503` from
+`/health/deep` should be treated as "remove from traffic", not "restart".
+
+See also: [Deployment guide](DEPLOYMENT.md#health-probes) for how probes are
+configured per environment.
