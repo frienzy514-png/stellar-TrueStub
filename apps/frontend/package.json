@@ -94,7 +94,7 @@
     "@commitlint/config-conventional": "^19.8.0",
     "@eslint/eslintrc": "^3",
     "@firebase/rules-unit-testing": "^5.0.2",
-    "@graphql-codegen/cli": "^6.1.1",
+    "@graphql-codegen/cli": "^8.0.0",
     "@graphql-codegen/client-preset": "^5.2.2",
     "@graphql-codegen/introspection": "^5.0.0",
     "@graphql-codegen/typescript": "^7.0.1",
