@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { hasuraClient } from "../lib/hasura";
+import { requireAdmin } from "../middleware/auth";
 
 // ── Cache (issue #624) ────────────────────────────────────────────────────
 
@@ -199,6 +200,10 @@ export function releaseDurationHours(row: EscrowRow): number | null {
 }
 
 export const analyticsRouter = Router();
+
+// #785 — enforce admin-only access at the router level so the platform-wide
+// analytics view is protected regardless of where the router is mounted.
+analyticsRouter.use(requireAdmin);
 
 analyticsRouter.get("/", async (req, res) => {
   const end = typeof req.query.end === "string" ? new Date(req.query.end) : new Date();
