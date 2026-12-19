@@ -2,6 +2,10 @@
 
 Node/TypeScript backend for the ticket-resale platform.
 
+For the staging and production release procedure (pre-deploy checks,
+environment/secrets, migrations, health checks, smoke tests, and rollback),
+see [`docs/RELEASE_CHECKLIST.md`](../../docs/RELEASE_CHECKLIST.md).
+
 > **Operational warning:** Run exactly one backend instance. Refund claim
 > idempotency state and changelog entries are held in memory: they are not
 > shared across replicas and are lost on restart, including an in-flight
@@ -305,6 +309,31 @@ send, as documented in Trustless Work's API reference. The canonical list is:
   table above.
 - When Trustless Work introduces a new status, update `STATUS_MAP`, the table
   above, and the test that asserts the map covers the documented statuses.
+
+## Dispute API payload validation
+
+`POST /api/disputes` (and the dispute update routes in `src/routes/disputes.ts`)
+validate the `reason` and `description` fields before any dispute is created or
+updated. Requests that fail validation are rejected with `400` and a descriptive
+error body; nothing is persisted.
+
+| Field | Required | Max length | Allowed format |
+| --- | --- | --- | --- |
+| `reason` | yes | 200 characters | Non-empty after trimming. Plain text only: no control characters (other than newlines/tabs), no HTML tags, and no leading/trailing whitespace is stored. |
+| `description` | yes | 2000 characters | Non-empty after trimming. Plain text only: no control characters (other than newlines/tabs) and no HTML tags. |
+
+Rules applied to both fields:
+
+- **Empty / whitespace-only** values are rejected with `400`.
+- **Oversized** values (longer than the max length above, measured in
+  characters after trimming) are rejected with `400`.
+- **Invalid format** — control characters, HTML/script tags, or other
+  disallowed characters — is rejected with `400`.
+- Values are trimmed before length checks and before storage, so a payload that
+  is only whitespace counts as empty.
+
+The limits are defined alongside the route in `src/routes/disputes.ts`; update
+this table if they change.
 
 ## Changelog (audit log) API
 

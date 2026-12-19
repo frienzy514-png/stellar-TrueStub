@@ -357,6 +357,34 @@ export class HasuraService {
    * null if no escrow row exists. Used to validate refund amounts locally
    * before calling Trustless Work (#537).
    */
+  /**
+   * Returns the escrow status row for a Trustless Work contract id, or `null`
+   * when no escrow row exists. Read-only lookup used by the support/debug
+   * endpoint (#783); missing rows are not an error.
+   */
+  static async getEscrowStatusByContractId(
+    contractId: string,
+    options: HasuraRequestOptions = {}
+  ): Promise<EscrowStatusRow | null> {
+    const query = `
+      query EscrowStatusByContractId($contractId: String!) {
+        escrow_transactions(where: { contract_id: { _eq: $contractId } }, limit: 1) {
+          id
+          contract_id
+          status
+          updated_at
+        }
+      }
+    `;
+
+    const data = await hasuraClient.request<EscrowStatusQueryResult>(
+      query,
+      { contractId },
+      { requestId: options.requestId ?? getRequestId() }
+    );
+    return data.escrow_transactions?.[0] ?? null;
+  }
+
   static async getEscrowAmountByContractId(
     contractId: string,
     options: HasuraRequestOptions = {}

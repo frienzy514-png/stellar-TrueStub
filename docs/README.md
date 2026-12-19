@@ -23,6 +23,7 @@ _Last audited: 2026-10-18 (issue #376)._
 | [DATABASE.md](DATABASE.md) | Living | Added the `007` tables, rollback notes, and cross-environment migration-state check. Fixed `pgmigrations` and a broken `CHANGELOG_ARCHIVAL.md` link. |
 | [DEPENDENCY_VERSION_DIFFERENCES.md](DEPENDENCY_VERSION_DIFFERENCES.md) | Living | Versions were stale. The `yarn audit:versions` script it described doesn't exist, so a manual check replaces it. |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Living | Backend is no longer "scaffold". Added which frontend features need it. |
+| [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) | Living | Added (#838). Staging vs production pre-deploy checks, env/secrets, migrations, health/smoke tests, rollback, and links to runbooks/scripts. |
 | [GIT_GUIDELINE.md](GIT_GUIDELINE.md) | Living | Added `change`/`remove` commit types to match `commitlint.config.js`. |
 | [GRAPHQL_WIRING_STATUS.md](GRAPHQL_WIRING_STATUS.md) | Living | Re-derived from a fresh grep. Most listed paths had moved or been wired. |
 | [MAINNET_CHECKLIST.md](MAINNET_CHECKLIST.md) | Living | Not re-verified item by item in this pass. |

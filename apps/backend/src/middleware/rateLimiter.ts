@@ -67,3 +67,48 @@ export const writeRateLimiter = rateLimit({
     return env.NODE_ENV === "test" || READ_METHODS.has(req.method);
   },
 });
+
+/**
+ * Rate limiter for listings read routes (#771) — applies only to safe
+ * read methods (GET/HEAD/OPTIONS). Uses a dedicated, configurable window
+ * and max so listing browsing can be tuned independently of writes.
+ */
+export const listingsReadRateLimiter = rateLimit({
+  windowMs: env.LISTINGS_RATE_LIMIT_WINDOW_MS,
+  max: env.LISTINGS_RATE_LIMIT_MAX,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  handler(_req, res) {
+    res.status(429).json({
+      error: {
+        code: "RATE_LIMIT_EXCEEDED",
+        message: "Too many requests. Please try again later.",
+      },
+    });
+  },
+  skip(req) {
+    return env.NODE_ENV === "test" || !READ_METHODS.has(req.method);
+  },
+});
+
+/**
+ * Rate limiter for listings write routes (#771) — applies only to mutating
+ * methods (POST/PUT/PATCH/DELETE), reusing the standard write limits.
+ */
+export const listingsWriteRateLimiter = rateLimit({
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  max: env.RATE_LIMIT_MAX,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  handler(_req, res) {
+    res.status(429).json({
+      error: {
+        code: "RATE_LIMIT_EXCEEDED",
+        message: "Too many requests. Please try again later.",
+      },
+    });
+  },
+  skip(req) {
+    return env.NODE_ENV === "test" || READ_METHODS.has(req.method);
+  },
+});

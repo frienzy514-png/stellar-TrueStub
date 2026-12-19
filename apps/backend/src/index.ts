@@ -30,6 +30,8 @@ import { adminUsersRouter } from "./routes/admin-users";
 import { syncUserRouter } from "./routes/sync-user";
 // Issue #630 — platform-wide operator analytics (admin-only by design)
 import { analyticsRouter } from "./routes/analytics";
+// Issue #783 — escrow status lookup by contract/engagement ID
+import { escrowStatusRouter } from "./routes/escrow-status";
 import { startDisputeResolverBalanceMonitor } from "./services/dispute-resolver-balance.service";
 import { startInMemoryStoreMonitor } from "./services/in-memory-store-monitor";
 import { assertFirebaseAdminConfigured } from "./config/firebase-startup-check";
@@ -79,6 +81,8 @@ export function createApp(): Express {
   // per-user/tenant filter. That is intentional: it is an operator-only view,
   // so admin gating is the access control. See docs/ANALYTICS_ACCESS_MODEL.md.
   app.use("/api/analytics", requireAdmin, analyticsRouter);
+  // #783 — escrow status lookup by contract/engagement ID (auth required)
+  app.use("/api/escrow", writeRateLimiter, requireAuth, escrowStatusRouter);
   app.use(errorHandler);
   return app;
 }

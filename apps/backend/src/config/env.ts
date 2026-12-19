@@ -139,6 +139,28 @@ export const envSchema = z.object({
 export type Env = z.infer<typeof envSchema>;
 
 /**
+ * Non-secret summary of webhook verification configuration (#774).
+ * Reports only whether the webhook HMAC secret is present — never the value.
+ */
+export interface WebhookConfigStatus {
+  verificationConfigured: boolean;
+}
+
+/**
+ * Derives the webhook verification status from validated env config.
+ * Never returns or logs the secret itself.
+ */
+export function getWebhookConfigStatus(
+  config: Pick<Env, "TRUSTLESS_WORK_WEBHOOK_SECRET">
+): WebhookConfigStatus {
+  return {
+    verificationConfigured:
+      typeof config.TRUSTLESS_WORK_WEBHOOK_SECRET === "string" &&
+      config.TRUSTLESS_WORK_WEBHOOK_SECRET.trim().length > 0,
+  };
+}
+
+/**
  * Validates raw environment variables against the schema.
  * Fails fast with a clear, formatted error message if required variables are missing or malformed.
  *

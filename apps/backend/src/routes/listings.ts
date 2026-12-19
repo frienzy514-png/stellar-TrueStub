@@ -6,23 +6,72 @@ import { registerRoute } from "../openapi/registry";
 import { requireAuthForWrites } from "../middleware/auth";
 import { HasuraService } from "../services/hasura.service";
 import { cleanupListingDependentDocuments } from "../services/listing-deletion.service";
+import {
+  listingsReadRateLimiter,
+  listingsWriteRateLimiter,
+} from "../middleware/rate-limit";
 
 export const listingsRouter = Router();
+
+// #791 — normalize and constrain user-provided listing metadata before storage.
+const LISTING_METADATA_MAX_LENGTHS = {
+  id: 128,
+  eventName: 200,
+  eventDate: 64,
+  section: 100,
+  row: 50,
+  seat: 50,
+  sellerId: 128,
+  status: 64,
+} as const;
+
+type ListingMetadataField = keyof typeof LISTING_METADATA_MAX_LENGTHS;
+
+function normalizeMetadataString(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+function listingMetadataString(field: ListingMetadataField, options: { required?: boolean } = {}) {
+  const maxLength = LISTING_METADATA_MAX_LENGTHS[field];
+  const base = z
+    .string({ invalid_type_error: `${field} must be a string` })
+    .transform(normalizeMetadataString)
+    .refine((value) => !options.required || value.length > 0, {
+      message: `${field} must not be empty`,
+    })
+    .refine((value) => value.length <= maxLength, {
+      message: `${field} must be at most ${maxLength} characters`,
+    });
+  return options.required ? base : base.optional();
+}
+=======
 
 // Auth for write methods (POST/PATCH/DELETE) is enforced in the route file
 // itself (matching the users.ts pattern) rather than being applied as
 // mount-time middleware in index.ts (issue #369).
 listingsRouter.use(requireAuthForWrites);
 
+// #771 — apply read/write rate limits to all listings routes. Rate limiters
+// run before auth so that RateLimit headers (and 429s) are returned even for
+// unauthenticated or abusive requests.
+const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+listingsRouter.use((req, res, next) => {
+  const limiter = WRITE_METHODS.has(req.method.toUpperCase())
+    ? listingsWriteRateLimiter
+    : listingsReadRateLimiter;
+  return limiter(req, res, next);
+});
+
 const listingSchema = z.object({
-  id: z.string().optional(),
-  eventName: z.string().min(1),
-  eventDate: z.string().optional(),
-  section: z.string().optional(),
-  row: z.string().optional(),
-  seat: z.string().optional(),
-  sellerId: z.string().min(1),
-  status: z.string().optional(),
+  id: listingMetadataString("id"),
+  eventName: listingMetadataString("eventName", { required: true }),
+  eventDate: listingMetadataString("eventDate"),
+  section: listingMetadataString("section"),
+  row: listingMetadataString("row"),
+  seat: listingMetadataString("seat"),
+  sellerId: listingMetadataString("sellerId", { required: true }),
+  status: listingMetadataString("status"),
 });
 
 const riskCheckSchema = z.object({
@@ -51,11 +100,11 @@ listingsRouter.post("/risk-check", (req, res) => {
 });
 
 const createListingSchema = z.object({
-  id: z.string().min(1),
-  eventName: z.string().min(1),
+  id: listingMetadataString("id", { required: true }),
+  eventName: listingMetadataString("eventName", { required: true }),
   price: z.number().nonnegative(),
-  section: z.string().optional(),
-  status: z.string().optional(),
+  section: listingMetadataString("section"),
+  status: listingMetadataString("status"),
 });
 
 registerRoute({
@@ -83,11 +132,11 @@ listingsRouter.post("/", async (req, res, next) => {
 });
 
 const updateListingSchema = z.object({
-  eventName: z.string().min(1),
+  eventName: listingMetadataString("eventName", { required: true }),
   price: z.number().nonnegative(),
   previousPrice: z.number().nonnegative().optional(),
-  section: z.string().optional(),
-  status: z.string().optional(),
+  section: listingMetadataString("section"),
+  status: listingMetadataString("status"),
 });
 
 registerRoute({

@@ -50,11 +50,37 @@ disputesRouter.use(requireAuth);
  */
 export const ESCALATED_SLA_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
+/**
+ * Dispute reason/description payload limits (issue #780).
+ * Documented in docs/ and referenced by tests.
+ */
+export const DISPUTE_REASON_MAX_LENGTH = 200;
+export const DISPUTE_DESCRIPTION_MAX_LENGTH = 2000;
+
+// Allowed format: printable characters plus common whitespace (space, tab,
+// newline, carriage return). Control characters and other non-printable
+// characters are rejected.
+const DISPUTE_TEXT_FORMAT_REGEX = /^[\P{Cc}\t\n\r]+$/u;
+
+function disputeTextSchema(maxLength: number, label: string) {
+  return z
+    .string({ message: `${label} must be a string` })
+    .transform((value) => value.trim())
+    .refine((value) => value.length > 0, { message: `${label} must not be empty` })
+    .refine((value) => value.length <= maxLength, {
+      message: `${label} must be at most ${maxLength} characters`,
+    })
+    .refine((value) => DISPUTE_TEXT_FORMAT_REGEX.test(value), {
+      message: `${label} contains invalid characters`,
+    });
+}
+
 const openSchema = z.object({
   disputeId: z.string().min(1),
   escrowId: z.string().min(1),
   raisedBy: z.string().min(1),
-  reason: z.string().min(1),
+  reason: disputeTextSchema(DISPUTE_REASON_MAX_LENGTH, "reason"),
+  description: disputeTextSchema(DISPUTE_DESCRIPTION_MAX_LENGTH, "description").optional(),
 });
 
 const metricsQuerySchema = z.object({
@@ -68,7 +94,7 @@ const historyQuerySchema = z.object({
 });
 
 const resolveBodySchema = z.object({
-  resolution: z.string().optional(),
+  resolution: disputeTextSchema(DISPUTE_DESCRIPTION_MAX_LENGTH, "resolution").optional(),
 });
 
 /**
@@ -149,10 +175,11 @@ disputesRouter.post("/", async (req: Request, res: Response) => {
   const requestId = tagSentryWithRequestId(req);
   const parsed = openSchema.safeParse(req.body);
   if (!parsed.success) {
+    const issues = parsed.error.issues.map((issue) => issue.message);
     return res.status(400).json({
       error: {
         code: "DISPUTE_INVALID_PAYLOAD",
-        message: "Invalid dispute payload",
+        message: issues.length > 0 ? issues.join("; ") : "Invalid dispute payload",
         details: parsed.error.flatten(),
       },
     });
@@ -287,7 +314,18 @@ disputesRouter.post("/:disputeId/escalate", async (req: Request, res: Response) 
 // POST /api/disputes/:disputeId/resolve
 disputesRouter.post("/:disputeId/resolve", async (req: Request, res: Response) => {
   const requestId = tagSentryWithRequestId(req);
-  const { resolution } = resolveBodySchema.parse(req.body || {});
+  const parsed = resolveBodySchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((issue) => issue.message);
+    return res.status(400).json({
+      error: {
+        code: "DISPUTE_INVALID_PAYLOAD",
+        message: issues.length > 0 ? issues.join("; ") : "Invalid dispute payload",
+        details: parsed.error.flatten(),
+      },
+    });
+  }
+  const { resolution } = parsed.data;
 
   try {
     const dispute = await trackFinancialOperation(
