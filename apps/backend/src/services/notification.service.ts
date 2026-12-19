@@ -1,6 +1,6 @@
 import { Notification } from '../types/notification';
 import { NotificationRepository } from '../repositories/notification.repository';
-import { logger } from '../utils/logger';
+import { logger } from '../lib/logger';
 import { captureException } from '../lib/sentry';
 import { env } from '../config/env';
 
