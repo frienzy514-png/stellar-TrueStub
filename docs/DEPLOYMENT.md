@@ -120,6 +120,66 @@ whichever platform you pick will need the same "root directory /
 monorepo-aware install" configuration described for the frontend above —
 check that platform's docs for the equivalent setting.
 
+### Health probes (liveness vs readiness)
+
+The backend exposes two health endpoints (see
+`apps/backend/src/routes/health.ts`):
+
+- **`GET /health`** — liveness probe. Cheap, no dependency checks; returns
+  `200` as long as the Express process is up and serving requests. Use this
+  for the container/platform **liveness** check, which restarts the process
+  when it is wedged or deadlocked.
+- **`GET /health/deep`** — readiness probe. Checks downstream dependencies
+  (database/Hasura, etc.) and returns `200` when everything is reachable or
+  `503` when a dependency is degraded or down. Use this for the platform
+  **readiness** check, which removes the instance from load balancing
+  without restarting it.
+
+Do **not** point a liveness probe at `/health/deep`: a transient database
+outage would make the platform kill and restart a perfectly healthy process,
+turning a dependency blip into a restart storm (and, given the in-memory
+dispute state, losing data — see the pre-restart checklist below).
+
+Example Kubernetes probe configuration:
+
+```yaml
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 4000
+  initialDelaySeconds: 10
+  periodSeconds: 15
+  timeoutSeconds: 3
+  failureThreshold: 3
+readinessProbe:
+  httpGet:
+    path: /health/deep
+    port: 4000
+  initialDelaySeconds: 15
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+```
+
+Example Docker `HEALTHCHECK` (liveness only — keep it on `/health`):
+
+```dockerfile
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD node -e "fetch('http://localhost:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+```
+
+**Degraded/down behavior.** When a dependency is unreachable, `/health/deep`
+returns `503` with a body describing which check failed, while `/health`
+keeps returning `200`. Platforms should treat the `503` as "not ready":
+stop routing traffic to the instance (readiness) but leave it running so it
+can recover on its own once the dependency comes back. If you use a
+container healthcheck that hits `/health/deep`, note that Docker marks the
+container `unhealthy` but does not restart it unless you run an orchestrator
+that acts on that status. For uptime monitoring, point
+`BACKEND_HEALTH_URL` at `/health/deep` so dependency outages are visible;
+see [Health checks and probe failures](RUNBOOKS.md#health-checks-and-probe-failures)
+for what to do when probes fail.
+
 ## `contracts/`
 
 Placeholder today — not part of either app's deploy process. See the root
