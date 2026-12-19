@@ -592,4 +592,35 @@ mod test {
         let result = client.try_get_escrow(&42);
         assert_eq!(result, Err(Ok(EscrowError::EscrowNotFound)));
     }
+
+    #[test]
+    fn authenticated_escrow_deposit_and_release_move_tokens_end_to_end() {
+        let env = Env::default();
+        env.mock_all_auths();
+
+        let token_admin = Address::generate(&env);
+        let owner = Address::generate(&env);
+        let approver = Address::generate(&env);
+        let beneficiary = Address::generate(&env);
+
+        let stellar_asset = env.register_stellar_asset_contract_v2(token_admin.clone());
+        let token_address = stellar_asset.address();
+        let token_client = token::Client::new(&env, &token_address);
+        let token_admin_client = token::StellarAssetClient::new(&env, &token_address);
+        token_admin_client.mint(&owner, &100);
+
+        let escrow_id = env.register(EscrowTestHarness, ());
+        let escrow = EscrowTestHarnessClient::new(&env, &escrow_id);
+        assert_eq!(token_client.balance(&owner), 100);
+        assert_eq!(token_client.balance(&escrow_id), 0);
+        assert_eq!(token_client.balance(&beneficiary), 0);
+
+        escrow.deposit(&owner, &token_address, &40);
+        assert_eq!(token_client.balance(&owner), 60);
+        assert_eq!(token_client.balance(&escrow_id), 40);
+
+        escrow.release(&approver, &token_address, &beneficiary, &40);
+        assert_eq!(token_client.balance(&escrow_id), 0);
+        assert_eq!(token_client.balance(&beneficiary), 40);
+    }
 }
