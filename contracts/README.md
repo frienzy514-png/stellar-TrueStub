@@ -40,6 +40,7 @@ contracts/
 │   └── hello-world/            # example contract, safe to delete once a real one lands
 │       ├── Cargo.toml
 │       └── src/lib.rs
+├── rust-toolchain.toml         # pinned Rust toolchain
 └── .gitignore                  # /target
 ```
 

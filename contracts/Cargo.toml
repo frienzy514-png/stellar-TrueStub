@@ -4,6 +4,12 @@ members = ["contracts/hello-world", "contracts/escrow"]
 
 [workspace.package]
 edition = "2021"
+# MSRV of soroban-sdk 29.0.1. Keep in sync with rust-toolchain.toml.
+rust-version = "1.91.0"
+
+# Exact pin: bump deliberately, following README.md "Upgrading".
+[workspace.dependencies]
+soroban-sdk = "=29.0.1"
 
 [profile.release]
 opt-level = "z"

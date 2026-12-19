@@ -1,0 +1,8 @@
+# Pinned toolchain for reproducible contract builds. 1.91.0 is the minimum
+# Rust version (MSRV) of soroban-sdk 29.0.1. See README.md "Toolchain and
+# versions" before changing it.
+[toolchain]
+channel = "1.91.0"
+targets = ["wasm32-unknown-unknown"]
+components = ["rustfmt", "clippy"]
+profile = "minimal"
