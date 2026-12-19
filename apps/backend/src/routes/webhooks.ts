@@ -6,6 +6,7 @@ import { Sentry } from "../lib/sentry";
 import { NotificationService } from "../services/notification.service";
 import { HasuraService } from "../services/hasura.service";
 import { webhookIpAllowlist } from "../middleware/webhookIpAllowlist";
+import { webhookMetrics } from "../lib/metrics";
 
 /**
  * Trustless Work escrow-status webhook — the single authoritative code path
@@ -217,6 +218,12 @@ const escrowStatusIpAllowlist = webhookIpAllowlist(
 );
 
 webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Request, res: Response) => {
+  const startedAt = process.hrtime.bigint();
+  const recordLatency = () => {
+    const elapsedMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
+    webhookMetrics.observeProcessingLatency(elapsedMs);
+  };
+
   const secret = env.TRUSTLESS_WORK_WEBHOOK_SECRET;
   if (!secret) {
     logger.error("[webhook:escrow-status] TRUSTLESS_WORK_WEBHOOK_SECRET is not configured");
@@ -225,19 +232,27 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
       undefined,
       "config.secret_missing"
     );
+    webhookMetrics.incFailed();
+    recordLatency();
     return res.status(500).json({ error: "Webhook secret is not configured" });
   }
 
   const signature = getSignatureHeader(req);
   if (!signature) {
+    webhookMetrics.incInvalid();
+    recordLatency();
     return res.status(401).json({ error: "Missing webhook signature header" });
   }
 
   if (!req.rawBody) {
+    webhookMetrics.incInvalid();
+    recordLatency();
     return res.status(400).json({ error: "Expected a JSON request body" });
   }
 
   if (!verifySignature(req.rawBody, signature, secret)) {
+    webhookMetrics.incInvalid();
+    recordLatency();
     return res.status(401).json({ error: "Invalid webhook signature" });
   }
 
@@ -267,6 +282,8 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
   // escrow_transactions is keyed by contract_id — engagementId alone can't
   // identify the row to update.
   if (typeof contractId !== "string" || !contractId || typeof status !== "string" || !status) {
+    webhookMetrics.incInvalid();
+    recordLatency();
     return res.status(400).json({ error: "Missing contractId or status" });
   }
 
@@ -285,6 +302,8 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
       },
       extra: { status },
     });
+    webhookMetrics.incInvalid();
+    recordLatency();
     return res.status(400).json({ error: `Unknown status: ${status}` });
   }
 
@@ -318,6 +337,8 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
     // Non-2xx so Trustless Work retries the delivery.
     logger.error({ err, contractId }, "[webhook:escrow-status] Failed to update escrow status");
     captureDeliveryFailure(err, contractId, "escrow_status.update", resolvedEngagementId);
+    webhookMetrics.incFailed();
+    recordLatency();
     return res.status(500).json({ error: "Failed to sync escrow status" });
   }
 
@@ -337,6 +358,8 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
       "[webhook:escrow-status] Failed to record delivery dedup key"
     );
     captureDeliveryFailure(err, contractId, "escrow_status.dedup", resolvedEngagementId);
+    webhookMetrics.incFailed();
+    recordLatency();
     return res.status(500).json({ error: "Failed to process webhook delivery" });
   }
 
@@ -345,6 +368,8 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
       { contractId, eventId },
       "[webhook:escrow-status] Duplicate delivery ignored"
     );
+    webhookMetrics.incDuplicate();
+    recordLatency();
     return res.status(200).json({
       success: true,
       duplicate: true,
@@ -379,6 +404,9 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
     { contractId, engagementId: resolvedEngagementId, status, normalizedStatus, rowsUpdated },
     "[webhook:escrow-status] Escrow status synced"
   );
+
+  webhookMetrics.incAccepted();
+  recordLatency();
 
   return res.status(200).json({
     success: true,

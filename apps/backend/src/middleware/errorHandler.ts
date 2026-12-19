@@ -44,6 +44,16 @@ function isCorsError(err: unknown): boolean {
   );
 }
 
+function isPayloadTooLargeError(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const candidate = err as { type?: unknown; status?: unknown; statusCode?: unknown };
+  return (
+    candidate.type === "entity.too.large" ||
+    candidate.status === 413 ||
+    candidate.statusCode === 413
+  );
+}
+
 // ── Middleware ─────────────────────────────────────────────────────────────
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -68,6 +78,18 @@ export const errorHandler: ErrorRequestHandler = (
     req.log?.warn({ err }, message);
     res.status(403).json({
       error: { code: "CORS_FORBIDDEN", message: "Cross-origin request blocked." },
+    });
+    return;
+  }
+
+  // ── Payload too large (body-parser) ───────────────────────────────────────
+  if (isPayloadTooLargeError(err)) {
+    req.log?.warn({ err }, "Request body exceeds size limit");
+    res.status(413).json({
+      error: {
+        code: "PAYLOAD_TOO_LARGE",
+        message: "Request body exceeds the maximum allowed size.",
+      },
     });
     return;
   }
