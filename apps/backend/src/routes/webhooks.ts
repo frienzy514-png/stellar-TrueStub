@@ -252,6 +252,36 @@ function verifySignature(rawBody: Buffer, signature: string, secret: string): bo
 }
 
 /**
+ * Returns the list of currently active signing secrets (primary first, then
+ * the optional secondary used during zero-downtime rotation). Empty entries
+ * are filtered out.
+ */
+export function getActiveWebhookSecrets(): string[] {
+  const secrets = [
+    env.TRUSTLESS_WORK_WEBHOOK_SECRET,
+    env.TRUSTLESS_WORK_WEBHOOK_SECRET_SECONDARY,
+  ].filter((s): s is string => typeof s === "string" && s.length > 0);
+  return secrets;
+}
+
+/**
+ * Verifies a signature against any of the active secrets. Succeeds if at
+ * least one secret produces a matching HMAC-SHA256 digest.
+ */
+export function verifySignatureAgainstSecrets(
+  rawBody: Buffer,
+  signature: string,
+  secrets: string[]
+): boolean {
+  for (const secret of secrets) {
+    if (verifySignature(rawBody, signature, secret)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Surface a retryable delivery failure to the on-call channel immediately.
  *
  * Trustless Work retries a 5xx response, but this integration does not receive
@@ -289,8 +319,8 @@ const escrowStatusIpAllowlist = webhookIpAllowlist(
 
 webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Request, res: Response) => {
   const requestId = getRequestId(req);
-  const secret = env.TRUSTLESS_WORK_WEBHOOK_SECRET;
-  if (!secret) {
+  const activeSecrets = getActiveWebhookSecrets();
+  if (activeSecrets.length === 0) {
     logger.error(
       { webhook: "escrow-status", provider: "trustless-work", requestId },
       "[webhook:escrow-status] TRUSTLESS_WORK_WEBHOOK_SECRET is not configured"
@@ -325,7 +355,7 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
     return res.status(400).json({ error: "Expected a JSON request body" });
   }
 
-  if (!verifySignature(req.rawBody, signature, secret)) {
+  if (!verifySignatureAgainstSecrets(req.rawBody, signature, activeSecrets)) {
     logWebhookOutcome("invalid_signature", {
       requestId,
       reason: "signature_mismatch",
