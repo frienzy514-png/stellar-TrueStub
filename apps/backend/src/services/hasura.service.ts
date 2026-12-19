@@ -80,6 +80,46 @@ interface ListingDeleteResult {
   };
 }
 
+export interface ListingRow {
+  id: number;
+  owner_id: string;
+  title?: string | null;
+  description?: string | null;
+  price?: number | string | null;
+  status?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  [key: string]: unknown;
+}
+
+export interface ListingPaginationParams {
+  limit?: number;
+  cursor?: string | null;
+  page?: number | null;
+}
+
+export interface ListingPage {
+  listings: ListingRow[];
+  pagination: {
+    limit: number;
+    hasMore: boolean;
+    nextCursor: string | null;
+    page: number | null;
+    total: number | null;
+  };
+}
+
+interface ListingPageQueryResult {
+  ticket_listings?: ListingRow[];
+  ticket_listings_aggregate?: {
+    aggregate?: { count?: number };
+  };
+}
+
+export const LISTINGS_DEFAULT_LIMIT = 20;
+export const LISTINGS_MAX_LIMIT = 100;
+=======
+
 export interface DisputeRow {
   dispute_id: string;
   escrow_id: string;
@@ -658,6 +698,156 @@ export class HasuraService {
       cutoff,
     });
     return data.delete_processed_webhook_events?.affected_rows ?? 0;
+  }
+
+  /**
+   * Paginated read of ticket listings for GET /api/listings (#769).
+   *
+   * Supports keyset pagination via an opaque `cursor` (the last seen listing
+   * id) or offset pagination via `page`. The limit is always bounded to
+   * [1, LISTINGS_MAX_LIMIT] so callers can never request an unbounded set.
+   * Results are ordered by `id` descending for stable keyset paging.
+   */
+  static async listListingsPaginated(
+    params: ListingPaginationParams = {},
+    options: HasuraRequestOptions = {}
+  ): Promise<ListingPage> {
+    const rawLimit = params.limit ?? LISTINGS_DEFAULT_LIMIT;
+    const limit = Math.min(
+      LISTINGS_MAX_LIMIT,
+      Math.max(1, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : LISTINGS_DEFAULT_LIMIT)
+    );
+
+    const cursorId =
+      params.cursor !== undefined && params.cursor !== null && params.cursor !== ""
+        ? Number(params.cursor)
+        : null;
+    const useCursor = cursorId !== null && Number.isFinite(cursorId);
+
+    const page =
+      !useCursor && params.page !== undefined && params.page !== null && Number.isFinite(params.page)
+        ? Math.max(1, Math.trunc(params.page))
+        : null;
+
+    const offset = page !== null ? (page - 1) * limit : 0;
+
+    const query = `
+      query ListListingsPaginated(
+        $limit: Int!
+        $offset: Int!
+        $cursorId: Int
+        $useCursor: Boolean!
+      ) {
+        ticket_listings(
+          where: { id: { _lt: $cursorId } }
+          order_by: { id: desc }
+          limit: $limit
+          offset: $offset
+        ) @include(if: $useCursor) {
+          id
+          owner_id
+          title
+          description
+          price
+          status
+          created_at
+          updated_at
+        }
+        ticket_listings_aggregate {
+          aggregate {
+            count
+          }
+        }
+      }
+    `;
+
+    // Hasura cannot conditionally apply `where`/`offset` per branch, so build
+    // the document matching the chosen pagination mode.
+    const cursorQuery = `
+      query ListListingsByCursor($limit: Int!, $cursorId: Int!) {
+        ticket_listings(
+          where: { id: { _lt: $cursorId } }
+          order_by: { id: desc }
+          limit: $limit
+        ) {
+          id
+          owner_id
+          title
+          description
+          price
+          status
+          created_at
+          updated_at
+        }
+        ticket_listings_aggregate {
+          aggregate {
+            count
+          }
+        }
+      }
+    `;
+
+    const offsetQuery = `
+      query ListListingsByOffset($limit: Int!, $offset: Int!) {
+        ticket_listings(order_by: { id: desc }, limit: $limit, offset: $offset) {
+          id
+          owner_id
+          title
+          description
+          price
+          status
+          created_at
+          updated_at
+        }
+        ticket_listings_aggregate {
+          aggregate {
+            count
+          }
+        }
+      }
+    `;
+
+    void query;
+
+    const requestId = options.requestId ?? getRequestId();
+    let data: ListingPageQueryResult;
+    try {
+      if (useCursor) {
+        data = await hasuraClient.request<ListingPageQueryResult>(
+          cursorQuery,
+          { limit: limit + 1, cursorId },
+          { requestId }
+        );
+      } else {
+        data = await hasuraClient.request<ListingPageQueryResult>(
+          offsetQuery,
+          { limit: limit + 1, offset },
+          { requestId }
+        );
+      }
+    } catch {
+      throw new Error(
+        `Failed to fetch listings from Hasura (requestId=${requestId ?? "unknown"})`
+      );
+    }
+
+    const rows = data.ticket_listings ?? [];
+    const hasMore = rows.length > limit;
+    const listings = hasMore ? rows.slice(0, limit) : rows;
+    const last = listings[listings.length - 1];
+    const nextCursor = hasMore && last ? String(last.id) : null;
+    const total = data.ticket_listings_aggregate?.aggregate?.count ?? null;
+
+    return {
+      listings,
+      pagination: {
+        limit,
+        hasMore,
+        nextCursor,
+        page,
+        total,
+      },
+    };
   }
 
   /**

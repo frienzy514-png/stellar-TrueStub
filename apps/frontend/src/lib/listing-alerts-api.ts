@@ -41,3 +41,60 @@ export const unregisterWatch = (listingId: string) =>
   send<void>("DELETE", `/api/watchlist/${encodeURIComponent(listingId)}`);
 export const notifyListingCreated = (listing: { id: string; eventName: string; price: number; status?: string }) =>
   send("POST", "/api/listings", listing);
+
+export interface SavedSearchDraft {
+  eventName: string;
+  maxPrice?: number;
+  section?: string;
+}
+
+/**
+ * Applies the desired alert state to local state immediately and returns a
+ * rollback function that restores the previous state.
+ */
+export function applyOptimisticAlertToggle<T>(
+  setState: (updater: (prev: T) => T) => void,
+  apply: (prev: T) => T,
+): () => void {
+  let previous: T | undefined;
+  let captured = false;
+  setState((prev) => {
+    if (!captured) {
+      previous = prev;
+      captured = true;
+    }
+    return apply(prev);
+  });
+  return () => {
+    if (captured) {
+      const snapshot = previous as T;
+      setState(() => snapshot);
+    }
+  };
+}
+
+/**
+ * Optimistically saves a listing alert, awaiting the server call and rolling
+ * back local state with a user-facing error if the request fails.
+ */
+export async function toggleSavedSearchOptimistic<T>(
+  search: SavedSearchDraft,
+  serverId: string | undefined,
+  setState: (updater: (prev: T) => T) => void,
+  apply: (prev: T) => T,
+): Promise<RegisteredSavedSearch | void> {
+  const rollback = applyOptimisticAlertToggle(setState, apply);
+  try {
+    if (serverId) {
+      return await unregisterSavedSearch(serverId);
+    }
+    return await registerSavedSearch(search);
+  } catch (err) {
+    rollback();
+    const message =
+      err instanceof Error && err.message
+        ? err.message
+        : "Could not update your listing alert. Please try again.";
+    throw new Error(message);
+  }
+}

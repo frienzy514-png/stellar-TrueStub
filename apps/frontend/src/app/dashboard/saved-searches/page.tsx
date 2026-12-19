@@ -6,6 +6,7 @@ import { BellRing, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useSavedSearchStore } from '@/core/store/data/saved-searches.store';
+import type { SavedSearch } from '@/lib/listing-alerts-api';
 
 export default function SavedSearchesPage() {
   const { searches, addSearch, removeSearch } = useSavedSearchStore();
@@ -18,14 +19,29 @@ export default function SavedSearchesPage() {
     const name = eventName.trim();
     if (!name) return;
     const price = Number(maxPrice);
-    void addSearch({
+    const payload = {
       eventName: name,
       maxPrice: maxPrice && price > 0 ? price : undefined,
       section: section.trim() || undefined,
-    }).catch((error) => toast.error(error instanceof Error ? error.message : "Saved search could not be synced."));
+    };
     setEventName('');
     setMaxPrice('');
     setSection('');
+    void addSearch(payload).catch((error) => {
+      toast.error(
+        error instanceof Error ? error.message : 'Saved search could not be synced.',
+      );
+    });
+  };
+
+  const handleRemove = (search: SavedSearch) => {
+    void removeSearch(search.id).catch((error) => {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : 'Could not delete saved search. It remains active.',
+      );
+    });
   };
 
   return (
@@ -86,7 +102,7 @@ export default function SavedSearchesPage() {
                 variant="ghost"
                 size="sm"
                 aria-label={`Delete saved search for ${s.eventName}`}
-                onClick={() => void removeSearch(s.id).catch((error) => toast.error(error instanceof Error ? error.message : "Could not delete saved search. It remains active."))}
+                onClick={() => handleRemove(s)}
               >
                 <Trash2 className="h-4 w-4" />
               </Button>

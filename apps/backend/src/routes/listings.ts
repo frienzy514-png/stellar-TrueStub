@@ -178,6 +178,8 @@ const updateListingResponseSchema = zod.object({
   notified: zod.unknown(),
 });
 
+const listingIdParamsSchema = z.object({ id: z.string().min(1) });
+
 registerRoute({
   method: "patch",
   path: "/api/listings/{id}",
@@ -223,6 +225,13 @@ async function findLockingEscrow(listingId: string) {
 // #189 — price change / about-to-sell notifies watchers of the listing.
 // #406 — reject price/terms edits while an escrow is active or completed.
 listingsRouter.patch("/:id", async (req, res, next) => {
+  const parsedParams = listingIdParamsSchema.safeParse(req.params);
+  if (!parsedParams.success) {
+    return res.status(400).json({
+      error: "Invalid listing id",
+      details: parsedParams.error.flatten(),
+    });
+  }
   const parsed = updateListingSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: "Invalid listing update", details: parsed.error.flatten() });
@@ -266,7 +275,10 @@ registerRoute({
 listingsRouter.delete("/:id", async (req, res, next) => {
   const parsedId = z.coerce.number().int().positive().safeParse(req.params.id);
   if (!parsedId.success) {
-    return res.status(400).json({ error: "Invalid listing id" });
+    return res.status(400).json({
+      error: "Invalid listing id",
+      details: parsedId.error.flatten(),
+    });
   }
 
   const user = res.locals.user as { uid?: string } | undefined;
