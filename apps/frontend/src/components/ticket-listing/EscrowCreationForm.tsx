@@ -45,6 +45,7 @@ import {
 
 import { useTrustlineAssets, TrustlineOption } from "@/components/tw-blocks/wallet-kit/trustlines";
 import { Coins } from "lucide-react";
+import { formatDateSafe, formatCurrency } from "@/utils/format";
 
 export interface EscrowCreationFormProps {
   purchaseData: TicketPurchaseData;
@@ -73,9 +74,28 @@ function PurchaseSummaryCard({
 }) {
   const transferDate = new Date(purchaseData.transferDate);
   const eventDate = new Date(purchaseData.eventDate);
-  const daysToEvent = Math.ceil(
-    (eventDate.getTime() - transferDate.getTime()) / (1000 * 60 * 60 * 24)
-  );
+  const hasValidDates =
+    !Number.isNaN(transferDate.getTime()) && !Number.isNaN(eventDate.getTime());
+  const daysToEvent = hasValidDates
+    ? Math.ceil(
+        (eventDate.getTime() - transferDate.getTime()) / (1000 * 60 * 60 * 24)
+      )
+    : null;
+  const transferDateLabel = formatDateSafe(purchaseData.transferDate, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+  const eventDateLabel = formatDateSafe(purchaseData.eventDate, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+  const totalAmountLabel = formatCurrency(purchaseData.totalAmount, currency);
+  const perTicketAmountLabel =
+    purchaseData.quantity > 0
+      ? formatCurrency(purchaseData.totalAmount / purchaseData.quantity, currency)
+      : formatCurrency(null, currency);
 
   return (
     <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-6 text-white shadow-xl">
@@ -123,13 +143,7 @@ function PurchaseSummaryCard({
             </p>
             <div className="flex items-center gap-2">
               <Calendar className="h-4 w-4 text-emerald-400" />
-              <span className="font-medium">
-                {transferDate.toLocaleDateString("en-US", {
-                  weekday: "short",
-                  month: "short",
-                  day: "numeric",
-                })}
-              </span>
+              <span className="font-medium">{transferDateLabel}</span>
             </div>
           </div>
 
@@ -139,13 +153,7 @@ function PurchaseSummaryCard({
             </p>
             <div className="flex items-center gap-2">
               <Calendar className="h-4 w-4 text-emerald-400" />
-              <span className="font-medium">
-                {eventDate.toLocaleDateString("en-US", {
-                  weekday: "short",
-                  month: "short",
-                  day: "numeric",
-                })}
-              </span>
+              <span className="font-medium">{eventDateLabel}</span>
             </div>
           </div>
 
@@ -156,7 +164,9 @@ function PurchaseSummaryCard({
             <div className="flex items-center gap-2">
               <Clock className="h-4 w-4 text-emerald-400" />
               <span className="font-medium">
-                {daysToEvent} day{daysToEvent > 1 ? "s" : ""}
+                {daysToEvent === null
+                  ? "—"
+                  : `${daysToEvent} day${daysToEvent === 1 ? "" : "s"}`}
               </span>
             </div>
           </div>
@@ -168,7 +178,7 @@ function PurchaseSummaryCard({
             <div className="flex items-center gap-2">
               <CreditCard className="h-4 w-4 text-emerald-400" />
               <span className="text-lg font-bold text-emerald-400">
-                {purchaseData.totalAmount.toFixed(2)} {currency}
+                {totalAmountLabel}
               </span>
             </div>
           </div>
@@ -180,9 +190,7 @@ function PurchaseSummaryCard({
               </p>
               <div className="flex items-center gap-2">
                 <span className="font-medium">
-                  {purchaseData.quantity} x{" "}
-                  {(purchaseData.totalAmount / purchaseData.quantity).toFixed(2)}{" "}
-                  {currency}
+                  {purchaseData.quantity} x {perTicketAmountLabel}
                 </span>
               </div>
             </div>
@@ -587,7 +595,7 @@ export function EscrowCreationForm({
                     </p>
                     {milestone.dueDate && (
                       <p className="text-sm text-slate-500">
-                        Due: {new Date(milestone.dueDate).toLocaleDateString()}
+                        Due: {formatDateSafe(milestone.dueDate)}
                       </p>
                     )}
                   </div>

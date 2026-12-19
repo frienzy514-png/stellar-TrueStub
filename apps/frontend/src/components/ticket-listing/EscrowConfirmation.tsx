@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { formatDateSafe, formatCurrency } from "@/utils/format";
 
 // Icons
 import {
@@ -163,9 +164,13 @@ function PurchaseDetailsSummary({
 }) {
   const transferDate = new Date(purchase.transferDate);
   const eventDate = new Date(purchase.eventDate);
-  const daysToEvent = Math.ceil(
-    (eventDate.getTime() - transferDate.getTime()) / (1000 * 60 * 60 * 24)
-  );
+  const hasValidDates =
+    !Number.isNaN(transferDate.getTime()) && !Number.isNaN(eventDate.getTime());
+  const daysToEvent = hasValidDates
+    ? Math.ceil(
+        (eventDate.getTime() - transferDate.getTime()) / (1000 * 60 * 60 * 24)
+      )
+    : null;
 
   return (
     <div className="grid grid-cols-2 gap-4 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
@@ -185,7 +190,7 @@ function PurchaseDetailsSummary({
           Total Amount
         </p>
         <p className="font-semibold text-emerald-600 dark:text-emerald-400">
-          {purchase.totalAmount.toFixed(2)} {purchase.currency || "USDC"}
+          {formatCurrency(purchase.totalAmount, purchase.currency || "USDC")}
         </p>
       </div>
 
@@ -195,7 +200,7 @@ function PurchaseDetailsSummary({
           Transfer Date
         </p>
         <p className="font-medium text-slate-900 dark:text-white">
-          {transferDate.toLocaleDateString("en-US", {
+          {formatDateSafe(purchase.transferDate, {
             month: "short",
             day: "numeric",
             year: "numeric",
@@ -209,7 +214,9 @@ function PurchaseDetailsSummary({
           Days to Event
         </p>
         <p className="font-medium text-slate-900 dark:text-white">
-          {daysToEvent} day{daysToEvent > 1 ? "s" : ""}
+          {daysToEvent === null
+            ? "—"
+            : `${daysToEvent} day${daysToEvent === 1 ? "" : "s"}`}
         </p>
       </div>
     </div>
