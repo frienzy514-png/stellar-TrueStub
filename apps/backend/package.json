@@ -21,7 +21,8 @@
     "test:ci": "jest --ci --coverage --runInBand",
     "test:smoke": "jest --runInBand src/routes.smoke.test.ts",
     "loadtest:webhooks": "k6 run loadtest/webhooks.loadtest.js",
-    "simulate:webhook": "tsx scripts/simulate-webhook.ts"
+    "simulate:webhook": "tsx scripts/simulate-webhook.ts",
+    "check:env-docs": "node ../../scripts/check-env-schema-usage.mjs --docs"
   },
   "dependencies": {
     "@sentry/node": "^8.55.0",

@@ -32,6 +32,8 @@ import { join, relative } from "node:path";
 
 export const SCHEMA_PATH = "apps/backend/src/config/env.ts";
 export const SRC_PATH = "apps/backend/src";
+export const ENV_EXAMPLE_PATH = "apps/backend/.env.example";
+export const README_PATH = "apps/backend/README.md";
 
 /** Matches `env.SOME_KEY`, but not `process.env.SOME_KEY` or `x.env.SOME_KEY`. */
 const ENV_READ_RE = /(?<![\w$.])env\.([A-Z][A-Z0-9_]*)/g;
@@ -173,6 +175,38 @@ export function findUnknownEnvKeys(schemaKeys, usages) {
   return [...usages.keys()].filter((key) => !known.has(key)).sort();
 }
 
+/**
+ * Extracts the documented variable names from a docs/example file. A key is
+ * considered documented when it appears as a whole word (so `FOO` is not
+ * satisfied by `FOO_BAR`).
+ */
+export function findDocumentedKeys(source, keys) {
+  const documented = new Set();
+  for (const key of keys) {
+    const re = new RegExp(`(?<![A-Z0-9_])${key}(?![A-Z0-9_])`);
+    if (re.test(source)) documented.add(key);
+  }
+  return documented;
+}
+
+/**
+ * Returns the schema keys that are missing from the given docs/example files.
+ * `docs` is a list of `{ path, source }` entries; the result maps each missing
+ * key to the list of paths it is absent from.
+ */
+export function findUndocumentedKeys(schemaKeys, docs) {
+  const missing = new Map();
+  for (const { path, source } of docs) {
+    const documented = findDocumentedKeys(source, schemaKeys);
+    for (const key of schemaKeys) {
+      if (documented.has(key)) continue;
+      if (!missing.has(key)) missing.set(key, []);
+      missing.get(key).push(path);
+    }
+  }
+  return missing;
+}
+
 function formatLocations(locations) {
   return locations.map(({ file, line }) => `    ${file}:${line}`).join("\n");
 }
@@ -227,21 +261,56 @@ function main(argv) {
     }
   }
 
-  if (unknown.length === 0) {
+  // Docs sync check (#782): every validated env var must be documented in
+  // `.env.example` and the backend README. Runs by default; `--no-docs` skips it.
+  const docsMissing = new Map();
+  if (!argv.includes("--no-docs")) {
+    const docs = [
+      { path: ENV_EXAMPLE_PATH, source: readFileSync(ENV_EXAMPLE_PATH, "utf8") },
+      { path: README_PATH, source: readFileSync(README_PATH, "utf8") },
+    ];
+    for (const [key, paths] of findUndocumentedKeys(schemaKeys, docs)) {
+      docsMissing.set(key, paths);
+    }
+  }
+
+  let failed = false;
+
+  if (unknown.length > 0) {
+    failed = true;
+    console.error("");
+    console.error("FAIL: env.X usage does not exist in envSchema (it is always undefined at runtime):");
+    for (const key of unknown) {
+      console.error(`  - env.${key}\n${formatLocations(usages.get(key))}`);
+    }
+    console.error("");
+    console.error(
+      `Fix the reference, or declare the key in ${SCHEMA_PATH} and document it in ${ENV_EXAMPLE_PATH}.`
+    );
+  }
+
+  if (docsMissing.size > 0) {
+    failed = true;
+    console.error("");
+    console.error("FAIL: envSchema keys are missing from docs/examples:");
+    for (const key of [...docsMissing.keys()].sort()) {
+      console.error(`  - ${key} (missing from ${docsMissing.get(key).join(", ")})`);
+    }
+    console.error("");
+    console.error(
+      `Document every validated env var in ${ENV_EXAMPLE_PATH} and ${README_PATH}.`
+    );
+  }
+
+  if (!failed) {
     console.log("");
     console.log("OK: every env.X usage corresponds to a key in envSchema.");
+    if (!argv.includes("--no-docs")) {
+      console.log("OK: every envSchema key is documented in .env.example and README.md.");
+    }
     return 0;
   }
 
-  console.error("");
-  console.error("FAIL: env.X usage does not exist in envSchema (it is always undefined at runtime):");
-  for (const key of unknown) {
-    console.error(`  - env.${key}\n${formatLocations(usages.get(key))}`);
-  }
-  console.error("");
-  console.error(
-    `Fix the reference, or declare the key in ${SCHEMA_PATH} and document it in apps/backend/.env.example.`
-  );
   return 1;
 }
 
