@@ -2,6 +2,10 @@
 
 Node/TypeScript backend for the ticket-resale platform.
 
+For the staging and production release procedure (pre-deploy checks,
+environment/secrets, migrations, health checks, smoke tests, and rollback),
+see [`docs/RELEASE_CHECKLIST.md`](../../docs/RELEASE_CHECKLIST.md).
+
 > **Operational warning:** Run exactly one backend instance. Refund claim
 > idempotency state and changelog entries are held in memory: they are not
 > shared across replicas and are lost on restart, including an in-flight
@@ -79,7 +83,8 @@ compose file. Empty values are treated as unset.
 | `FIREBASE_ADMIN_PROJECT_ID` / `_CLIENT_EMAIL` / `_PRIVATE_KEY` | yes | Env validation fails without them; auth-protected routes (`/api/refunds`, `/api/transfers`, `/api/disputes`, `/api/saved-searches`, …) 401 every request without a real service-account key. |
 | `DATABASE_URL`, `HASURA_GRAPHQL_URL` | set by compose | Point at the in-network `postgres` / `hasura` services. |
 | `TRUSTLESS_WORK_API_KEY`, `TRUSTLESS_WORK_DISPUTE_RESOLVER_SECRET` | no | Refund execution and dispute resolution return 503 until set. |
-| `TRUSTLESS_WORK_WEBHOOK_SECRET` | no | `POST /webhooks/escrow-status` rejects every delivery until set. |
+| `TRUSTLESS_WORK_WEBHOOK_SECRET` | no | Primary HMAC signing secret for `POST /webhooks/escrow-status`. Rejects every delivery until set. |
+| `TRUSTLESS_WORK_WEBHOOK_SECRET_SECONDARY` | no | Optional secondary HMAC signing secret accepted alongside the primary during rotation. See [Rotating the webhook signing secret](#rotating-the-webhook-signing-secret). |
 | `TRUSTLESS_WORK_WEBHOOK_ALLOWED_IPS` | no | Optional comma-separated IPs/CIDRs allowed to call `POST /webhooks/escrow-status` (defense-in-depth on top of HMAC; unset = no IP check). Malformed entries fail startup. See `SECURITY.md`. |
 | `TRUSTLESS_WORK_API_URL`, `STELLAR_NETWORK` | no | Default to testnet. |
 | `DISPUTE_RESOLVER_WALLET_ADDRESS`, `DISPUTE_RESOLVER_LOW_BALANCE_THRESHOLD` | no | Dispute-resolver wallet balance monitor (#420). The address must be a Stellar `G...` account id; unset disables the monitor. The threshold is a non-negative number. See [`docs/ENV_SCHEMA_AUDIT.md`](../../docs/ENV_SCHEMA_AUDIT.md). |
@@ -168,9 +173,52 @@ Available flags (all optional):
 
 Exit `0` on HTTP 200, `1` on any other response or network error.
 
+### Rotating the webhook signing secret
+
+`POST /webhooks/escrow-status` verifies the `x-webhook-signature` HMAC-SHA256
+header against `TRUSTLESS_WORK_WEBHOOK_SECRET`. To rotate the secret without
+dropping deliveries, the backend also accepts a second active secret from
+`TRUSTLESS_WORK_WEBHOOK_SECRET_SECONDARY`. A delivery is accepted if its
+signature matches **either** active secret; if neither matches (or no secret is
+configured) the request is rejected.
+
+Rotation procedure (zero downtime):
+
+1. **Set the secondary secret.** Configure `TRUSTLESS_WORK_WEBHOOK_SECRET_SECONDARY`
+   with the new secret value, leaving `TRUSTLESS_WORK_WEBHOOK_SECRET` as the
+   current one.
+2. **Deploy.** Restart the backend so it accepts both the old and new secrets.
+3. **Switch the sender.** Update Trustless Work (or your webhook sender) to sign
+   with the new secret. Deliveries signed with either secret are accepted during
+   this window.
+4. **Promote the new secret.** Set `TRUSTLESS_WORK_WEBHOOK_SECRET` to the new
+   value and redeploy.
+5. **Remove the old secret.** Unset `TRUSTLESS_WORK_WEBHOOK_SECRET_SECONDARY`
+   and redeploy. Only the new primary secret is accepted from then on.
+
+Keep the rotation window short, and never set the secondary secret to the same
+value as the primary.
+
 ## Database migrations
 
 Migrations live in `src/db/migrations/` and are applied in filename order.
+
+### Running migrations
+
+Use the migration runner script to apply all pending SQL migrations in filename
+order:
+
+```bash
+# From apps/backend
+yarn migrate
+```
+
+The runner reads every `*.sql` file in `src/db/migrations/`, sorts them by
+filename, and executes them sequentially against `DATABASE_URL`. Applied
+migrations are recorded in a tracking table, so re-running the script is safe:
+already-applied migrations are skipped and only new files are executed. This
+makes the runner idempotent for local and dev environments — you can run it
+after every pull without resetting the database.
 
 ### SafeTrust-era `hotels` rows (migration `002_rename_hotels_to_events.sql`)
 
@@ -282,6 +330,31 @@ send, as documented in Trustless Work's API reference. The canonical list is:
   table above.
 - When Trustless Work introduces a new status, update `STATUS_MAP`, the table
   above, and the test that asserts the map covers the documented statuses.
+
+## Dispute API payload validation
+
+`POST /api/disputes` (and the dispute update routes in `src/routes/disputes.ts`)
+validate the `reason` and `description` fields before any dispute is created or
+updated. Requests that fail validation are rejected with `400` and a descriptive
+error body; nothing is persisted.
+
+| Field | Required | Max length | Allowed format |
+| --- | --- | --- | --- |
+| `reason` | yes | 200 characters | Non-empty after trimming. Plain text only: no control characters (other than newlines/tabs), no HTML tags, and no leading/trailing whitespace is stored. |
+| `description` | yes | 2000 characters | Non-empty after trimming. Plain text only: no control characters (other than newlines/tabs) and no HTML tags. |
+
+Rules applied to both fields:
+
+- **Empty / whitespace-only** values are rejected with `400`.
+- **Oversized** values (longer than the max length above, measured in
+  characters after trimming) are rejected with `400`.
+- **Invalid format** — control characters, HTML/script tags, or other
+  disallowed characters — is rejected with `400`.
+- Values are trimmed before length checks and before storage, so a payload that
+  is only whitespace counts as empty.
+
+The limits are defined alongside the route in `src/routes/disputes.ts`; update
+this table if they change.
 
 ## Changelog (audit log) API
 

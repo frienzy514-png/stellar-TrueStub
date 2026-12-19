@@ -161,6 +161,17 @@ const initiateSchema = z.object({
 });
 
 /**
+ * Extract the optional `Idempotency-Key` header (issue #773).
+ * Returns null when absent or blank.
+ */
+function getIdempotencyKey(req: Request): string | null {
+  const raw = req.header("Idempotency-Key");
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
  * Derive the caller's verified identity from the Firebase token decoded by
  * `requireAuth` (mounted in index.ts) into `res.locals.user`.
  * Never trust a client-supplied `fromOwner`/`userId` for authorization (#380).
@@ -190,14 +201,29 @@ transfersRouter.post("/initiate", async (req: Request, res: Response) => {
   }
 
   const requestId = getRequestId(req);
+  const idempotencyKey = getIdempotencyKey(req);
 
   try {
-    const transfer = await trackFinancialOperation(
+    const result = await trackFinancialOperation(
       "transfer.initiate",
-      () => ownershipTransferService.initiateTransfer({ ...parsed.data, fromOwner, requestId }),
-      { transferId: parsed.data.transferId, escrowId: parsed.data.escrowId, requestId },
+      () =>
+        ownershipTransferService.initiateTransfer({
+          ...parsed.data,
+          fromOwner,
+          requestId,
+          idempotencyKey: idempotencyKey ?? undefined,
+        }),
+      {
+        transferId: parsed.data.transferId,
+        escrowId: parsed.data.escrowId,
+        requestId,
+        idempotencyKey: idempotencyKey ?? undefined,
+      },
     );
-    return res.status(201).json({ transfer });
+    // Replayed idempotent requests return the original result with 200;
+    // a fresh creation returns 201.
+    const status = result.replayed ? 200 : 201;
+    return res.status(status).json({ transfer: result.transfer });
   } catch (err) {
     if (err instanceof AppError) {
       return res.status(err.statusCode).json({ error: { code: err.code, message: err.message } });
@@ -206,12 +232,14 @@ transfersRouter.post("/initiate", async (req: Request, res: Response) => {
     Sentry.setTag("transferId", parsed.data.transferId);
     Sentry.setTag("escrowId", parsed.data.escrowId);
     Sentry.setTag("requestId", requestId);
+    if (idempotencyKey) Sentry.setTag("idempotencyKey", idempotencyKey);
     Sentry.setContext("transfer", {
       transferId: parsed.data.transferId,
       escrowId: parsed.data.escrowId,
       fromOwner,
       toOwner: parsed.data.toOwner,
       requestId,
+      idempotencyKey: idempotencyKey ?? undefined,
       failureStep: "initiateTransfer",
     });
     throw err;

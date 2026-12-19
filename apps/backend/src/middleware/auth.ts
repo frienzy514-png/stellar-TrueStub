@@ -51,8 +51,8 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
   const user = res.locals.user as {
     role?: unknown;
     "https://hasura.io/jwt/claims"?: { "x-hasura-role"?: unknown };
-  };
-  const role = user.role ?? user["https://hasura.io/jwt/claims"]?.["x-hasura-role"];
+  } | undefined;
+  const role = user?.role ?? user?.["https://hasura.io/jwt/claims"]?.["x-hasura-role"];
 
   if (role !== "admin") {
     return res.status(403).json({ error: "Administrator access is required" });

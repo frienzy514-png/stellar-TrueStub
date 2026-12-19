@@ -1,5 +1,6 @@
 import { Router } from "express";
-import { registerRoute } from "../openapi/registry";
+import { registerRoute } from "../lib/openapi";
+import { env } from "../config/env";
 import { checkDisputeResolverBalance } from "../services/dispute-resolver-balance.service";
 import { checkDeepHealth } from "../services/deep-health.service";
 import { sampleInMemoryStoreSizes } from "../services/in-memory-store-monitor";
@@ -90,7 +91,16 @@ registerRoute({
 /** Dependency-aware readiness check for monitoring; / remains liveness-only. */
 healthRouter.get("/deep", async (_req, res) => {
   const result = await checkDeepHealth();
-  res.status(result.status === "down" ? 503 : 200).json(result);
+  const webhookVerificationConfigured = Boolean(
+    env.WEBHOOK_SECRET && env.WEBHOOK_SECRET.trim().length > 0
+  );
+  res.status(result.status === "down" ? 503 : 200).json({
+    ...result,
+    webhookVerification: {
+      configured: webhookVerificationConfigured,
+      status: webhookVerificationConfigured ? "configured" : "unconfigured",
+    },
+  });
 });
 
 registerRoute({
