@@ -9,6 +9,10 @@
 # Never add a `cargo update` step here — the lockfile pins ed25519-dalek
 # to a working 2.x version to route around an upstream soroban-env-host
 # dependency conflict. CI must verify that pin keeps working.
+#
+# The Rust toolchain is pinned to 1.91.0, the minimum supported Rust version
+# of soroban-sdk 29.0.1, so a new stable release cannot break CI. Bump it
+# together with soroban-sdk.
 
 name: Contracts CI
 

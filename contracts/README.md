@@ -1,4 +1,4 @@
-# TrueStub — Contracts (placeholder)
+# TrueStub — Contracts
 
 This is a placeholder Soroban/Rust Cargo workspace, not a Yarn workspace —
 it isn't wired into `apps/frontend` or `apps/backend`, and nothing in the
@@ -20,6 +20,9 @@ contracts don't cover.
 - [`DESIGN.md`](./DESIGN.md) — does TrueStub need a custom Soroban contract?
   Current recommendation: no, stay on Trustless Work's hosted escrow (#27).
 - [`CI.md`](./CI.md) — planned GitHub Actions job for this workspace (#28).
+- [`STATE_MACHINE.md`](./STATE_MACHINE.md) — escrow states and allowed
+  transitions (create/fund/release/refund/dispute/expire), with the errors
+  each rule raises (#812).
 - [`DEPLOYMENT.md`](./DEPLOYMENT.md) — planned testnet deployment flow, once
   a real contract exists (#29). Currently blocked on `DESIGN.md`'s outcome.
 
@@ -47,7 +50,7 @@ The `escrow` contract enforces the state machine documented in
 (issue #807). Add new contracts as siblings under `contracts/contracts/`, and
 list each in the workspace root `Cargo.toml`'s `members`.
 
-## Building and testing
+## Prerequisites
 
 Requires the Rust toolchain plus the `wasm32v1-none` target and the
 [Stellar CLI](https://developers.stellar.org/docs/tools/developer-tools#stellar-cli)
@@ -67,7 +70,7 @@ The built contracts land at
 `target/wasm32v1-none/release/escrow.wasm`.
 
 `Cargo.lock` is committed on purpose (standard for contract crates, unlike
-most Rust libraries) — `soroban-env-host` 22.1.3's own dependency range
+most Rust libraries) — `soroban-env-host`'s own dependency range
 allows `ed25519-dalek` to resolve to an incompatible 3.x that breaks its
 `testutils` build (a `rand_core` major-version mismatch upstream, not
 specific to this project). The lockfile pins it back to the working 2.x
