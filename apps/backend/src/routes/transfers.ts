@@ -32,9 +32,127 @@ import { AppError } from "../middleware/errorHandler";
 import { trackFinancialOperation } from "../lib/financial-operation-monitor";
 import { sendCriticalAlert } from "../services/critical-alert.service";
 import { getRequestId } from "../middleware/requestLogger";
-import { isValidStellarAddress } from "../lib/stellar-address";
+import { registerRoute } from "../lib/openapi";
 
 export const transfersRouter = Router();
+
+const transferSchema = z.object({
+  transferId: z.string(),
+  escrowId: z.string(),
+  fromOwner: z.string(),
+  toOwner: z.string(),
+  status: z.string(),
+});
+
+const transferResponseSchema = z.object({ transfer: transferSchema });
+
+const errorResponseSchema = z.object({
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    details: z.unknown().optional(),
+  }),
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/transfers/initiate",
+  summary: "Initiate an ownership transfer",
+  tags: ["Transfers"],
+  security: [{ bearerAuth: [] }],
+  requestBody: {
+    required: true,
+    content: {
+      "application/json": {
+        schema: initiateSchema,
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: "Transfer initiated",
+      content: { "application/json": { schema: transferResponseSchema } },
+    },
+    400: {
+      description: "Invalid initiate transfer payload",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+    401: {
+      description: "Authentication required",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/transfers/{transferId}/accept",
+  summary: "Accept an ownership transfer",
+  tags: ["Transfers"],
+  security: [{ bearerAuth: [] }],
+  parameters: [
+    { name: "transferId", in: "path", required: true, schema: z.string() },
+  ],
+  responses: {
+    200: {
+      description: "Transfer accepted",
+      content: { "application/json": { schema: transferResponseSchema } },
+    },
+    401: {
+      description: "Authentication required",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+    404: {
+      description: "Transfer not found",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+  },
+});
+
+registerRoute({
+  method: "post",
+  path: "/api/transfers/{transferId}/cancel",
+  summary: "Cancel an ownership transfer",
+  tags: ["Transfers"],
+  security: [{ bearerAuth: [] }],
+  parameters: [
+    { name: "transferId", in: "path", required: true, schema: z.string() },
+  ],
+  responses: {
+    200: {
+      description: "Transfer cancelled",
+      content: { "application/json": { schema: transferResponseSchema } },
+    },
+    401: {
+      description: "Authentication required",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+    404: {
+      description: "Transfer not found",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+  },
+});
+
+registerRoute({
+  method: "get",
+  path: "/api/transfers/{transferId}",
+  summary: "Get an ownership transfer by ID",
+  tags: ["Transfers"],
+  parameters: [
+    { name: "transferId", in: "path", required: true, schema: z.string() },
+  ],
+  responses: {
+    200: {
+      description: "Transfer found",
+      content: { "application/json": { schema: transferResponseSchema } },
+    },
+    404: {
+      description: "Transfer not found",
+      content: { "application/json": { schema: errorResponseSchema } },
+    },
+  },
+});
 
 const initiateSchema = z.object({
   transferId: z.string().min(1, "transferId is required"),
@@ -43,16 +161,14 @@ const initiateSchema = z.object({
 });
 
 /**
- * Validate Stellar address fields before any downstream service is invoked.
- * Returns the name of the first invalid field (never echoing raw input).
+ * Extract the optional `Idempotency-Key` header (issue #773).
+ * Returns null when absent or blank.
  */
-function findInvalidStellarAddress(fields: Record<string, string>): string | null {
-  for (const [field, value] of Object.entries(fields)) {
-    if (!isValidStellarAddress(value)) {
-      return field;
-    }
-  }
-  return null;
+function getIdempotencyKey(req: Request): string | null {
+  const raw = req.header("Idempotency-Key");
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 /**
@@ -98,14 +214,29 @@ transfersRouter.post("/initiate", async (req: Request, res: Response) => {
   }
 
   const requestId = getRequestId(req);
+  const idempotencyKey = getIdempotencyKey(req);
 
   try {
-    const transfer = await trackFinancialOperation(
+    const result = await trackFinancialOperation(
       "transfer.initiate",
-      () => ownershipTransferService.initiateTransfer({ ...parsed.data, fromOwner, requestId }),
-      { transferId: parsed.data.transferId, escrowId: parsed.data.escrowId, requestId },
+      () =>
+        ownershipTransferService.initiateTransfer({
+          ...parsed.data,
+          fromOwner,
+          requestId,
+          idempotencyKey: idempotencyKey ?? undefined,
+        }),
+      {
+        transferId: parsed.data.transferId,
+        escrowId: parsed.data.escrowId,
+        requestId,
+        idempotencyKey: idempotencyKey ?? undefined,
+      },
     );
-    return res.status(201).json({ transfer });
+    // Replayed idempotent requests return the original result with 200;
+    // a fresh creation returns 201.
+    const status = result.replayed ? 200 : 201;
+    return res.status(status).json({ transfer: result.transfer });
   } catch (err) {
     if (err instanceof AppError) {
       return res.status(err.statusCode).json({ error: { code: err.code, message: err.message } });
@@ -114,12 +245,14 @@ transfersRouter.post("/initiate", async (req: Request, res: Response) => {
     Sentry.setTag("transferId", parsed.data.transferId);
     Sentry.setTag("escrowId", parsed.data.escrowId);
     Sentry.setTag("requestId", requestId);
+    if (idempotencyKey) Sentry.setTag("idempotencyKey", idempotencyKey);
     Sentry.setContext("transfer", {
       transferId: parsed.data.transferId,
       escrowId: parsed.data.escrowId,
       fromOwner,
       toOwner: parsed.data.toOwner,
       requestId,
+      idempotencyKey: idempotencyKey ?? undefined,
       failureStep: "initiateTransfer",
     });
     throw err;

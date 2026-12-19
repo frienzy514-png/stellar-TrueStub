@@ -4,6 +4,7 @@ import Image from "next/image"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { MapPin, Bed, Bath } from "lucide-react"
+import { formatCurrency } from "@/utils/format"
 import {
   TicketListingDetailsCard,
   AmenitiesCard,
@@ -41,6 +42,11 @@ interface TicketListingDetailsProps {
 const TicketListingDetails = ({ info, isLoading = false }: TicketListingDetailsProps) => {
   // If info is provided, use the simple card layout
   if (info) {
+    const formattedMonthlyAmount = formatCurrency(info.payment.monthlyAmount)
+    const formattedOccupancyTaxes = formatCurrency(info.payment.occupancyTaxes)
+    const formattedTotalPerMonth = formatCurrency(info.payment.totalPerMonth)
+    const formattedDepositAmount = formatCurrency(info.payment.depositAmount)
+
     return (
       <Card className="w-full border-none shadow-none">
         <CardContent className="p-0">
@@ -50,9 +56,21 @@ const TicketListingDetails = ({ info, isLoading = false }: TicketListingDetailsP
               <h2 className="text-2xl font-semibold">{info.eventName}</h2>
               <div className="absolute top-0 right-3">
                 <Button className="bg-blue-600 hover:bg-blue-700 text-white">
-                  {info.payment.priceLabel}
+                  {info.payment.priceLabel || formattedMonthlyAmount}
                 </Button>
               </div>
+            </div>
+
+            {/* Payment Summary */}
+            <div className="grid grid-cols-2 gap-2 text-sm text-gray-600">
+              <span>Monthly amount</span>
+              <span className="text-right font-medium text-gray-900">{formattedMonthlyAmount}</span>
+              <span>Occupancy taxes</span>
+              <span className="text-right font-medium text-gray-900">{formattedOccupancyTaxes}</span>
+              <span>Total per month</span>
+              <span className="text-right font-medium text-gray-900">{formattedTotalPerMonth}</span>
+              <span>Deposit</span>
+              <span className="text-right font-medium text-gray-900">{formattedDepositAmount}</span>
             </div>
 
             {/* Location */}

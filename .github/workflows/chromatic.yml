@@ -21,7 +21,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # Chromatic needs full git history to detect what changed
           fetch-depth: 0
@@ -39,7 +39,7 @@ jobs:
         run: yarn install --immutable
 
       - name: Publish to Chromatic
-        uses: chromaui/action@v17
+        uses: chromaui/action@v18
         with:
           # CHROMATIC_PROJECT_TOKEN must be added to repo secrets.
           # Get it from https://www.chromatic.com after linking the repo.

@@ -1,8 +1,9 @@
-const listingPriceFormatter = new Intl.NumberFormat('de-DE', {
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 0,
-});
+import { formatCurrency } from '@/lib/utils';
 
 export function formatListingPrice(price: number) {
-  return `$${listingPriceFormatter.format(price)}`;
+  if (typeof price !== 'number' || !Number.isFinite(price)) {
+    return formatCurrency(0);
+  }
+
+  return formatCurrency(price);
 }

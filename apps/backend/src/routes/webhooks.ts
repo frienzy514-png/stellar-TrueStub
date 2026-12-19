@@ -6,7 +6,7 @@ import { Sentry } from "../lib/sentry";
 import { NotificationService } from "../services/notification.service";
 import { HasuraService } from "../services/hasura.service";
 import { webhookIpAllowlist } from "../middleware/webhookIpAllowlist";
-import { webhookMetrics } from "../lib/metrics";
+import { registerOpenApiRoute } from "../lib/openapi";
 
 /**
  * Trustless Work escrow-status webhook — the single authoritative code path
@@ -162,6 +162,77 @@ function getSignatureHeader(req: Request): string | undefined {
   return typeof sig === "string" ? sig : Array.isArray(sig) ? sig[0] : undefined;
 }
 
+/**
+ * Resolve a request/correlation ID for structured logging. Prefers an
+ * upstream-provided correlation header, then the request ID attached by
+ * request-context middleware, and finally a generated fallback.
+ */
+function getRequestId(req: Request): string {
+  const header = req.headers["x-request-id"] || req.headers["x-correlation-id"];
+  const fromHeader = Array.isArray(header) ? header[0] : header;
+  if (typeof fromHeader === "string" && fromHeader) {
+    return fromHeader;
+  }
+  const fromContext = (req as Request & { id?: unknown }).id;
+  if (typeof fromContext === "string" && fromContext) {
+    return fromContext;
+  }
+  return createHmac("sha256", "webhook-request-id")
+    .update(`${Date.now()}-${Math.random()}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+type WebhookOutcome =
+  | "accepted"
+  | "duplicate"
+  | "invalid_signature"
+  | "failed";
+
+interface WebhookOutcomeContext {
+  requestId: string;
+  eventId?: string;
+  deliveryId?: string;
+  contractId?: string;
+  engagementId?: string;
+  status?: string;
+  normalizedStatus?: string;
+  reason?: string;
+  step?: string;
+}
+
+/**
+ * Emit a single, consistent structured log event for every webhook outcome.
+ * Only non-sensitive identifiers are included — never signature headers,
+ * secrets, or raw payloads (which may contain recipient PII).
+ */
+function logWebhookOutcome(outcome: WebhookOutcome, ctx: WebhookOutcomeContext): void {
+  const fields = {
+    webhook: "escrow-status",
+    provider: "trustless-work",
+    outcome,
+    requestId: ctx.requestId,
+    ...(ctx.eventId ? { eventId: ctx.eventId } : {}),
+    ...(ctx.deliveryId ? { deliveryId: ctx.deliveryId } : {}),
+    ...(ctx.contractId ? { contractId: ctx.contractId } : {}),
+    ...(ctx.engagementId ? { engagementId: ctx.engagementId } : {}),
+    ...(ctx.status ? { status: ctx.status } : {}),
+    ...(ctx.normalizedStatus ? { normalizedStatus: ctx.normalizedStatus } : {}),
+    ...(ctx.reason ? { reason: ctx.reason } : {}),
+    ...(ctx.step ? { step: ctx.step } : {}),
+  };
+  if (outcome === "accepted" || outcome === "duplicate") {
+    logger.info(fields, `[webhook:escrow-status] outcome=${outcome}`);
+  } else {
+    logger.warn(fields, `[webhook:escrow-status] outcome=${outcome}`);
+  }
+}
+
+function getDeliveryId(body: Record<string, unknown>): string | undefined {
+  const explicit = body.deliveryId ?? body.delivery_id;
+  return typeof explicit === "string" && explicit ? explicit : undefined;
+}
+
 function normalizeSignature(sig: string): string {
   return sig.startsWith("sha256=") ? sig.slice(7) : sig;
 }
@@ -179,6 +250,36 @@ function verifySignature(rawBody: Buffer, signature: string, secret: string): bo
   } catch {
     return false;
   }
+}
+
+/**
+ * Returns the list of currently active signing secrets (primary first, then
+ * the optional secondary used during zero-downtime rotation). Empty entries
+ * are filtered out.
+ */
+export function getActiveWebhookSecrets(): string[] {
+  const secrets = [
+    env.TRUSTLESS_WORK_WEBHOOK_SECRET,
+    env.TRUSTLESS_WORK_WEBHOOK_SECRET_SECONDARY,
+  ].filter((s): s is string => typeof s === "string" && s.length > 0);
+  return secrets;
+}
+
+/**
+ * Verifies a signature against any of the active secrets. Succeeds if at
+ * least one secret produces a matching HMAC-SHA256 digest.
+ */
+export function verifySignatureAgainstSecrets(
+  rawBody: Buffer,
+  signature: string,
+  secrets: string[]
+): boolean {
+  for (const secret of secrets) {
+    if (verifySignature(rawBody, signature, secret)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -217,16 +318,103 @@ const escrowStatusIpAllowlist = webhookIpAllowlist(
   "escrow-status"
 );
 
-webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Request, res: Response) => {
-  const startedAt = process.hrtime.bigint();
-  const recordLatency = () => {
-    const elapsedMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
-    webhookMetrics.observeProcessingLatency(elapsedMs);
-  };
+registerOpenApiRoute({
+  method: "post",
+  path: "/webhooks/escrow-status",
+  tags: ["Webhooks"],
+  summary: "Trustless Work escrow-status webhook",
+  description:
+    "Authoritative code path for updating escrow_transactions.status. " +
+    "Every request must carry a valid HMAC-SHA256 signature of the raw request body, " +
+    "keyed with TRUSTLESS_WORK_WEBHOOK_SECRET. When TRUSTLESS_WORK_WEBHOOK_ALLOWED_IPS " +
+    "is configured, the source IP must also be in that allowlist. Deliveries are " +
+    "deduplicated by event ID so replays are acknowledged without repeating side effects.",
+  security: [{ webhookSignature: [] }],
+  parameters: [
+    {
+      name: "x-trustless-work-signature",
+      in: "header",
+      required: true,
+      description:
+        "Hex-encoded HMAC-SHA256 of the raw request body (an optional `sha256=` prefix is accepted). " +
+        "`x-webhook-signature` and `x-signature` are accepted as aliases.",
+      schema: { type: "string" },
+    },
+  ],
+  requestBody: {
+    required: true,
+    content: {
+      "application/json": {
+        schema: {
+          type: "object",
+          required: ["contractId", "status"],
+          properties: {
+            eventId: { type: "string", description: "Optional explicit delivery/event ID used for dedup." },
+            contractId: { type: "string", description: "Escrow contract identifier." },
+            engagementId: { type: "string", description: "Engagement identifier (defaults to contractId)." },
+            status: {
+              type: "string",
+              description: "Trustless Work escrow status (e.g. created, funded, active, completed, released, disputed, resolved, cancelled, expired, refunded).",
+            },
+            amount: {},
+            currency: {},
+            recipientEmail: { type: "string" },
+            recipientName: { type: "string" },
+            recipientPushToken: { type: "string" },
+            role: { type: "string" },
+          },
+        },
+      },
+    },
+  },
+  responses: {
+    "200": {
+      description: "Escrow status synced (or duplicate delivery acknowledged).",
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean" },
+              duplicate: { type: "boolean" },
+              contractId: { type: "string" },
+              engagementId: { type: "string" },
+              status: { type: "string" },
+              rowsUpdated: { type: "integer" },
+              notifications: {},
+            },
+          },
+        },
+      },
+    },
+    "400": {
+      description: "Malformed request: missing JSON body, missing contractId/status, or unmapped status value.",
+      content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+    },
+    "401": {
+      description: "Missing or invalid webhook signature.",
+      content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+    },
+    "500": {
+      description: "Webhook secret not configured, or a retryable failure while syncing escrow status / recording dedup.",
+      content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+    },
+  },
+});
 
-  const secret = env.TRUSTLESS_WORK_WEBHOOK_SECRET;
-  if (!secret) {
-    logger.error("[webhook:escrow-status] TRUSTLESS_WORK_WEBHOOK_SECRET is not configured");
+webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Request, res: Response) => {
+  const requestId = getRequestId(req);
+  const activeSecrets = getActiveWebhookSecrets();
+  if (activeSecrets.length === 0) {
+    logger.error(
+      { webhook: "escrow-status", provider: "trustless-work", requestId },
+      "[webhook:escrow-status] TRUSTLESS_WORK_WEBHOOK_SECRET is not configured"
+    );
+    logWebhookOutcome("failed", {
+      requestId,
+      reason: "secret_not_configured",
+      step: "config.secret_missing",
+    });
     captureDeliveryFailure(
       new Error("TRUSTLESS_WORK_WEBHOOK_SECRET is not configured"),
       undefined,
@@ -239,24 +427,31 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
 
   const signature = getSignatureHeader(req);
   if (!signature) {
-    webhookMetrics.incInvalid();
-    recordLatency();
+    logWebhookOutcome("invalid_signature", {
+      requestId,
+      reason: "missing_signature_header",
+    });
     return res.status(401).json({ error: "Missing webhook signature header" });
   }
 
   if (!req.rawBody) {
-    webhookMetrics.incInvalid();
-    recordLatency();
+    logWebhookOutcome("failed", {
+      requestId,
+      reason: "missing_raw_body",
+    });
     return res.status(400).json({ error: "Expected a JSON request body" });
   }
 
-  if (!verifySignature(req.rawBody, signature, secret)) {
-    webhookMetrics.incInvalid();
-    recordLatency();
+  if (!verifySignatureAgainstSecrets(req.rawBody, signature, activeSecrets)) {
+    logWebhookOutcome("invalid_signature", {
+      requestId,
+      reason: "signature_mismatch",
+    });
     return res.status(401).json({ error: "Invalid webhook signature" });
   }
 
   const body = (req.body || {}) as Record<string, unknown>;
+  const deliveryId = getDeliveryId(body);
   const {
     contractId,
     engagementId,
@@ -282,14 +477,27 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
   // escrow_transactions is keyed by contract_id — engagementId alone can't
   // identify the row to update.
   if (typeof contractId !== "string" || !contractId || typeof status !== "string" || !status) {
-    webhookMetrics.incInvalid();
-    recordLatency();
+    logWebhookOutcome("failed", {
+      requestId,
+      deliveryId,
+      reason: "missing_contract_or_status",
+    });
     return res.status(400).json({ error: "Missing contractId or status" });
   }
 
   const normalizedStatus = STATUS_MAP[status.toLowerCase()];
   if (!normalizedStatus) {
-    logger.warn({ status }, "[webhook:escrow-status] Unknown status received");
+    logger.warn(
+      { webhook: "escrow-status", provider: "trustless-work", requestId, status },
+      "[webhook:escrow-status] Unknown status received"
+    );
+    logWebhookOutcome("failed", {
+      requestId,
+      deliveryId,
+      contractId,
+      status,
+      reason: "unknown_status",
+    });
     // A 400 here almost always means Trustless Work introduced a status value
     // we do not map yet — an integration gap, not a malformed request. Alert
     // on it distinctly from generic delivery failures so it is visible rather
@@ -335,7 +543,21 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
     ));
   } catch (err) {
     // Non-2xx so Trustless Work retries the delivery.
-    logger.error({ err, contractId }, "[webhook:escrow-status] Failed to update escrow status");
+    logger.error(
+      { err, contractId, eventId, deliveryId, requestId },
+      "[webhook:escrow-status] Failed to update escrow status"
+    );
+    logWebhookOutcome("failed", {
+      requestId,
+      eventId,
+      deliveryId,
+      contractId,
+      engagementId: resolvedEngagementId,
+      status,
+      normalizedStatus,
+      reason: "escrow_status_update_failed",
+      step: "escrow_status.update",
+    });
     captureDeliveryFailure(err, contractId, "escrow_status.update", resolvedEngagementId);
     webhookMetrics.incFailed();
     recordLatency();
@@ -354,9 +576,20 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
   } catch (err) {
     // Non-2xx so Trustless Work retries; the status write is idempotent.
     logger.error(
-      { err, contractId, eventId },
+      { err, contractId, eventId, deliveryId, requestId },
       "[webhook:escrow-status] Failed to record delivery dedup key"
     );
+    logWebhookOutcome("failed", {
+      requestId,
+      eventId,
+      deliveryId,
+      contractId,
+      engagementId: resolvedEngagementId,
+      status,
+      normalizedStatus,
+      reason: "dedup_claim_failed",
+      step: "escrow_status.dedup",
+    });
     captureDeliveryFailure(err, contractId, "escrow_status.dedup", resolvedEngagementId);
     webhookMetrics.incFailed();
     recordLatency();
@@ -365,11 +598,18 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
 
   if (!firstDelivery) {
     logger.info(
-      { contractId, eventId },
+      { contractId, eventId, deliveryId, requestId },
       "[webhook:escrow-status] Duplicate delivery ignored"
     );
-    webhookMetrics.incDuplicate();
-    recordLatency();
+    logWebhookOutcome("duplicate", {
+      requestId,
+      eventId,
+      deliveryId,
+      contractId,
+      engagementId: resolvedEngagementId,
+      status,
+      normalizedStatus,
+    });
     return res.status(200).json({
       success: true,
       duplicate: true,
@@ -396,14 +636,35 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
       role,
     });
   } catch (err) {
-    logger.error({ err, contractId }, "[webhook:escrow-status] Escrow status notification failed");
+    logger.error(
+      { err, contractId, eventId, deliveryId, requestId },
+      "[webhook:escrow-status] Escrow status notification failed"
+    );
     captureDeliveryFailure(err, contractId, "escrow_status.notify", resolvedEngagementId);
   }
 
   logger.info(
-    { contractId, engagementId: resolvedEngagementId, status, normalizedStatus, rowsUpdated },
+    {
+      contractId,
+      engagementId: resolvedEngagementId,
+      status,
+      normalizedStatus,
+      rowsUpdated,
+      eventId,
+      deliveryId,
+      requestId,
+    },
     "[webhook:escrow-status] Escrow status synced"
   );
+  logWebhookOutcome("accepted", {
+    requestId,
+    eventId,
+    deliveryId,
+    contractId,
+    engagementId: resolvedEngagementId,
+    status,
+    normalizedStatus,
+  });
 
   webhookMetrics.incAccepted();
   recordLatency();
