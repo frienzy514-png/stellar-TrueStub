@@ -2,15 +2,13 @@
 name = "escrow"
 version = "0.1.0"
 edition.workspace = true
-rust-version.workspace = true
 publish = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
-doctest = false
 
 [dependencies]
-soroban-sdk = { workspace = true }
+soroban-sdk = "29.0.1"
 
 [dev-dependencies]
-soroban-sdk = { workspace = true, features = ["testutils"] }
+soroban-sdk = { version = "29.0.1", features = ["testutils"] }

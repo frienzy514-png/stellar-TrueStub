@@ -81,7 +81,7 @@ export interface ClaimedRefund {
   failureReason?: string;
 }
 
-export type RefundStatus = "claimed" | "pending" | "submitted" | "failed";
+export type RefundStatus = "claimed" | "pending" | "submitted" | "failed" | "expired";
 
 export interface RefundPayload {
   refundId: string;
@@ -165,6 +165,20 @@ export interface RefundStore {
    * a scheduled DELETE WHERE claimed_at < $cutoff.
    */
   cleanupBefore(cutoff: Date): Promise<number>;
+  /**
+   * Lists all records currently in `pending` status.  Used by the stale
+   * pending refund cleanup job (#796).  Implementations may return an empty
+   * array if they do not track pending records.
+   */
+  listPending?(): Promise<ClaimedRefund[]>;
+  /**
+   * Atomically transitions a record from `pending` to a terminal state
+   * (`expired` or `failed`).  Returns `true` when this caller performed the
+   * transition and `false` when the record was no longer pending (e.g. it was
+   * concurrently resolved to `submitted`/`failed`).  Implementations MUST be
+   * atomic so concurrent cleanup runs / executions cannot clobber each other.
+   */
+  expireIfPending?(refundId: string, reason: string): Promise<boolean>;
 }
 
 // ── Postgres store (default) ───────────────────────────────────────────────
@@ -220,6 +234,27 @@ export class PostgresRefundStore implements RefundStore {
     );
     return result.rowCount ?? 0;
   }
+
+  async listPending(): Promise<ClaimedRefund[]> {
+    const result = await queryWithTimeout<{ record: ClaimedRefund }>(
+      "SELECT record FROM refund_claims WHERE record->>'status' = 'pending'"
+    );
+    return result.rows.map((row) => row.record);
+  }
+
+  async expireIfPending(refundId: string, reason: string): Promise<boolean> {
+    const result = await queryWithTimeout(
+      `UPDATE refund_claims
+          SET record = jsonb_set(
+                jsonb_set(record, '{status}', '"expired"'),
+                '{failureReason}', to_jsonb($2::text)
+              )
+        WHERE refund_id = $1
+          AND record->>'status' = 'pending'`,
+      [refundId, reason]
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
 }
 
 // ── Error codes ────────────────────────────────────────────────────────────
@@ -235,9 +270,38 @@ export const REFUND_ERROR_CODES = {
 
 const STELLAR_ADDRESS = /^[GC][A-Z2-7]{55}$/;
 
+/** Default age after which a `pending` refund is considered stale (#796). */
+export const DEFAULT_REFUND_PENDING_STALE_MS = 15 * 60 * 1000;
+
+/** Default interval between stale pending refund cleanup runs (#796). */
+export const DEFAULT_REFUND_PENDING_CLEANUP_INTERVAL_MS = 60 * 1000;
+
+function parsePositiveInt(value: string | undefined, fallback: number): number {
+  if (!value) return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+export interface StalePendingCleanupResult {
+  scanned: number;
+  expired: number;
+  skipped: number;
+  errors: number;
+}
+
+export interface StalePendingCleanupOptions {
+  /** Age threshold in ms; defaults to REFUND_PENDING_STALE_MS or 15 minutes. */
+  staleMs?: number;
+  /** Injectable clock (ms since epoch) for tests. */
+  now?: () => number;
+}
+
 // ── Service ────────────────────────────────────────────────────────────────
 
 export class RefundService {
+  private staleCleanupTimer?: ReturnType<typeof setInterval>;
+  private staleCleanupInFlight = false;
+
   constructor(
     private readonly store: RefundStore = new PostgresRefundStore(),
     private readonly executor?: RefundExecutor,
@@ -247,6 +311,8 @@ export class RefundService {
      * escrow is unknown, in which case the check is skipped.
      */
     private readonly getDisputedBalance?: (escrowId: string) => Promise<number | null>,
+    /** Injectable clock (ms since epoch) for tests (#796). */
+    private readonly now: () => number = () => Date.now(),
   ) {}
 
   /**
@@ -421,6 +487,129 @@ export class RefundService {
     const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
     return this.store.cleanupBefore(cutoff);
   }
+
+  /**
+   * Scans `pending` refund records and expires those older than the stale
+   * threshold (#796).  Safe to run concurrently: entries that were already
+   * resolved (submitted/failed/expired) are skipped, and the transition is
+   * atomic via `store.expireIfPending`.
+   */
+  async cleanupStalePendingRefunds(
+    options: StalePendingCleanupOptions = {},
+  ): Promise<StalePendingCleanupResult> {
+    const result: StalePendingCleanupResult = { scanned: 0, expired: 0, skipped: 0, errors: 0 };
+    const staleMs = options.staleMs ?? parsePositiveInt(
+      process.env.REFUND_PENDING_STALE_MS,
+      DEFAULT_REFUND_PENDING_STALE_MS,
+    );
+    const nowMs = (options.now ?? this.now)();
+    const cutoffMs = nowMs - staleMs;
+
+    if (!this.store.listPending || !this.store.expireIfPending) {
+      logger.debug({ staleMs }, "refund.stale_cleanup.unsupported_store");
+      return result;
+    }
+
+    let pending: ClaimedRefund[];
+    try {
+      pending = await this.store.listPending();
+    } catch (err) {
+      result.errors += 1;
+      logger.error({ err, staleMs }, "refund.stale_cleanup.list_failed");
+      captureException(err, {
+        tags: { component: "refund.service", job: "stale_pending_cleanup" },
+      });
+      return result;
+    }
+
+    for (const record of pending) {
+      result.scanned += 1;
+      const claimedMs = Date.parse(record.claimedAt);
+      if (!Number.isFinite(claimedMs) || claimedMs > cutoffMs) {
+        result.skipped += 1;
+        continue;
+      }
+      try {
+        const reason = `expired: pending for more than ${staleMs}ms`;
+        const expired = await this.store.expireIfPending(record.refundId, reason);
+        if (expired) {
+          result.expired += 1;
+          logger.warn({
+            refundId: record.refundId,
+            escrowId: record.escrowId,
+            claimedAt: record.claimedAt,
+            staleMs,
+          }, "refund.stale_pending.expired");
+        } else {
+          result.skipped += 1;
+          logger.debug({
+            refundId: record.refundId,
+          }, "refund.stale_pending.already_resolved");
+        }
+      } catch (err) {
+        result.errors += 1;
+        logger.error({
+          err,
+          refundId: record.refundId,
+          escrowId: record.escrowId,
+        }, "refund.stale_pending.expire_failed");
+        captureException(err, {
+          tags: { component: "refund.service", job: "stale_pending_cleanup", refundId: record.refundId },
+        });
+      }
+    }
+
+    logger.info({ ...result, staleMs }, "refund.stale_cleanup.completed");
+    return result;
+  }
+
+  /**
+   * Starts a periodic stale-pending cleanup job (#796).  Overlapping runs are
+   * prevented by an in-flight guard.  Returns a stop function; calling it
+   * clears the interval and waits for any in-flight run to settle.
+   */
+  startStalePendingCleanup(
+    intervalMs: number = parsePositiveInt(
+      process.env.REFUND_PENDING_CLEANUP_INTERVAL_MS,
+      DEFAULT_REFUND_PENDING_CLEANUP_INTERVAL_MS,
+    ),
+  ): () => Promise<void> {
+    if (this.staleCleanupTimer) {
+      return () => this.stopStalePendingCleanup();
+    }
+    const run = async () => {
+      if (this.staleCleanupInFlight) {
+        logger.debug({}, "refund.stale_cleanup.skipped_overlap");
+        return;
+      }
+      this.staleCleanupInFlight = true;
+      try {
+        await this.cleanupStalePendingRefunds();
+      } catch (err) {
+        logger.error({ err }, "refund.stale_cleanup.unhandled_error");
+      } finally {
+        this.staleCleanupInFlight = false;
+      }
+    };
+    this.staleCleanupTimer = setInterval(() => {
+      void run();
+    }, intervalMs);
+    // Do not keep the event loop alive solely for the cleanup timer.
+    if (typeof this.staleCleanupTimer.unref === "function") {
+      this.staleCleanupTimer.unref();
+    }
+    logger.info({ intervalMs }, "refund.stale_cleanup.started");
+    return () => this.stopStalePendingCleanup();
+  }
+
+  /** Stops the periodic stale-pending cleanup job (#796). */
+  async stopStalePendingCleanup(): Promise<void> {
+    if (this.staleCleanupTimer) {
+      clearInterval(this.staleCleanupTimer);
+      this.staleCleanupTimer = undefined;
+      logger.info({}, "refund.stale_cleanup.stopped");
+    }
+  }
 }
 
 // Singleton — routes import this shared instance.  Claims execute on-chain.
@@ -429,3 +618,13 @@ export const refundService = new RefundService(
   new TrustlessWorkRefundExecutor(),
   (escrowId) => HasuraService.getEscrowAmountByContractId(escrowId),
 );
+
+// Start the stale-pending cleanup job outside of tests (#796).
+if (process.env.NODE_ENV !== "test" && process.env.REFUND_PENDING_CLEANUP_DISABLED !== "true") {
+  refundService.startStalePendingCleanup();
+  const shutdown = () => {
+    void refundService.stopStalePendingCleanup();
+  };
+  process.once("SIGTERM", shutdown);
+  process.once("SIGINT", shutdown);
+}

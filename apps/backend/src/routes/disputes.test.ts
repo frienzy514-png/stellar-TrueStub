@@ -95,6 +95,84 @@ describe('disputes route (HTTP layer)', () => {
         .send({ orderId: 'o1', reason: 'damaged' });
       expect(res.status).toBe(500);
     });
+
+    describe('payload validation', () => {
+      const REASON_MAX = 500;
+      const DESCRIPTION_MAX = 2000;
+
+      const expectInvalid = async (payload: Record<string, unknown>) => {
+        const res = await request(app).post('/api/disputes').set(auth).send(payload);
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe('DISPUTE_INVALID_PAYLOAD');
+        expect(mockedService.createDispute).not.toHaveBeenCalled();
+      };
+
+      it('rejects an empty reason', async () => {
+        await expectInvalid({ orderId: 'o1', reason: '' });
+      });
+
+      it('rejects a whitespace-only reason', async () => {
+        await expectInvalid({ orderId: 'o1', reason: '   \t\n  ' });
+      });
+
+      it('rejects a reason one character over the limit', async () => {
+        await expectInvalid({ orderId: 'o1', reason: 'a'.repeat(REASON_MAX + 1) });
+      });
+
+      it('accepts a reason exactly at the limit', async () => {
+        const created = { id: 'd1', orderId: 'o1', reason: 'a'.repeat(REASON_MAX), status: 'open' };
+        mockedService.createDispute.mockResolvedValue(created as any);
+
+        const res = await request(app)
+          .post('/api/disputes')
+          .set(auth)
+          .send({ orderId: 'o1', reason: 'a'.repeat(REASON_MAX) });
+
+        expect(res.status).toBe(201);
+        expect(mockedService.createDispute).toHaveBeenCalled();
+      });
+
+      it('rejects a description one character over the limit', async () => {
+        await expectInvalid({
+          orderId: 'o1',
+          reason: 'damaged',
+          description: 'b'.repeat(DESCRIPTION_MAX + 1),
+        });
+      });
+
+      it('accepts a description exactly at the limit', async () => {
+        const created = { id: 'd1', orderId: 'o1', reason: 'damaged', status: 'open' };
+        mockedService.createDispute.mockResolvedValue(created as any);
+
+        const res = await request(app)
+          .post('/api/disputes')
+          .set(auth)
+          .send({ orderId: 'o1', reason: 'damaged', description: 'b'.repeat(DESCRIPTION_MAX) });
+
+        expect(res.status).toBe(201);
+        expect(mockedService.createDispute).toHaveBeenCalled();
+      });
+
+      it('rejects a whitespace-only description', async () => {
+        await expectInvalid({ orderId: 'o1', reason: 'damaged', description: '   ' });
+      });
+
+      it('rejects invalid characters in the reason', async () => {
+        await expectInvalid({ orderId: 'o1', reason: '<script>alert(1)</script>' });
+      });
+
+      it('rejects invalid characters in the description', async () => {
+        await expectInvalid({ orderId: 'o1', reason: 'damaged', description: '\u0000\u0007bad' });
+      });
+
+      it('rejects non-string reason values', async () => {
+        await expectInvalid({ orderId: 'o1', reason: 42 });
+      });
+
+      it('rejects non-string description values', async () => {
+        await expectInvalid({ orderId: 'o1', reason: 'damaged', description: { text: 'x' } });
+      });
+    });
   });
 
   describe('POST /api/disputes/:id/escalate', () => {

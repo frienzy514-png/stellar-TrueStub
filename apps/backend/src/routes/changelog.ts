@@ -25,6 +25,32 @@
  * `action` must be one of the entry types in services/changelog-taxonomy.ts
  * (documented in docs/CHANGELOG_TAXONOMY.md). Unknown types are rejected with
  * 400 CHANGELOG_UNKNOWN_ENTRY_TYPE.
+ *
+ * Listing / pagination (issue #784)
+ * ---------------------------------
+ * GET /api/changelog/resource/:resourceId supports cursor pagination and
+ * basic filters.
+ *
+ * Query parameters:
+ *   limit       integer 1..100 (default 50) — max entries returned
+ *   cursor      opaque base64(JSON) cursor encoding the last entry's
+ *               timestamp + entryId; omit for the first page
+ *   entity      filter by entity name (alias: resourceId)
+ *   type        filter by entry action/type (alias: action)
+ *   from        ISO-8601 date — only entries at/after this timestamp
+ *   to          ISO-8601 date — only entries at/before this timestamp
+ *
+ * Response shape:
+ *   {
+ *     "entries": ChangelogEntry[],
+ *     "pagination": {
+ *       "limit": number,
+ *       "nextCursor": string | null,
+ *       "hasMore": boolean
+ *     }
+ *   }
+ *
+ * Invalid query parameters return 400 with code CHANGELOG_INVALID_PAGINATION.
  */
 
 import { Router, Request, Response } from "express";
@@ -34,6 +60,7 @@ import { CHANGELOG_ENTRY_TYPES, isChangelogEntryType } from "../services/changel
 import { AppError } from "../middleware/errorHandler";
 import { getRequestId } from "../middleware/requestLogger";
 import { setSentryRequestContext } from "../lib/sentry";
+import { registerRoute } from "../lib/openapi";
 
 export const changelogRouter = Router();
 
@@ -65,9 +92,42 @@ const appendSchema = z.object({
   metadata: z.record(z.unknown()).optional(),
 });
 
+interface ChangelogCursor {
+  timestamp: string;
+  entryId: string;
+}
+
+function encodeCursor(cursor: ChangelogCursor): string {
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+function decodeCursor(raw: string): ChangelogCursor | null {
+  try {
+    const decoded = Buffer.from(raw, "base64url").toString("utf8");
+    const parsed = JSON.parse(decoded) as Partial<ChangelogCursor>;
+    if (typeof parsed.timestamp !== "string" || typeof parsed.entryId !== "string") {
+      return null;
+    }
+    return { timestamp: parsed.timestamp, entryId: parsed.entryId };
+  } catch {
+    return null;
+  }
+}
+
+const isoDateString = z
+  .string()
+  .min(1)
+  .refine((value) => !Number.isNaN(Date.parse(value)), { message: "must be an ISO-8601 date" });
+
 const paginationSchema = z.object({
   limit: z.coerce.number().int().positive().max(MAX_PAGE_SIZE).optional(),
-  offset: z.coerce.number().int().nonnegative().optional(),
+  cursor: z.string().min(1).optional(),
+  entity: z.string().min(1).optional(),
+  resourceId: z.string().min(1).optional(),
+  type: z.string().min(1).optional(),
+  action: z.string().min(1).optional(),
+  from: isoDateString.optional(),
+  to: isoDateString.optional(),
 });
 
 // POST /api/changelog — append a new immutable entry
@@ -117,6 +177,46 @@ changelogRouter.post("/", async (req: Request, res: Response) => {
 
 // GET /api/changelog/resource/:resourceId — list entries for a resource
 // NOTE: This route must be declared BEFORE /:entryId to avoid route shadowing
+registerRoute({
+  method: "get",
+  path: "/api/changelog/resource/{resourceId}",
+  summary: "List changelog entries for a resource (cursor pagination + filters)",
+  tags: ["changelog"],
+  parameters: [
+    { name: "resourceId", in: "path", required: true, schema: { type: "string" } },
+    { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+    { name: "cursor", in: "query", required: false, schema: { type: "string" } },
+    { name: "entity", in: "query", required: false, schema: { type: "string" } },
+    { name: "type", in: "query", required: false, schema: { type: "string" } },
+    { name: "from", in: "query", required: false, schema: { type: "string", format: "date-time" } },
+    { name: "to", in: "query", required: false, schema: { type: "string", format: "date-time" } },
+  ],
+  responses: {
+    "200": {
+      description: "Paginated changelog entries",
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            properties: {
+              entries: { type: "array", items: { type: "object" } },
+              pagination: {
+                type: "object",
+                properties: {
+                  limit: { type: "integer" },
+                  nextCursor: { type: "string", nullable: true },
+                  hasMore: { type: "boolean" },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    "400": { description: "CHANGELOG_INVALID_PAGINATION" },
+  },
+});
+
 changelogRouter.get("/resource/:resourceId", async (req: Request, res: Response) => {
   tagRequest(req);
   const parsed = paginationSchema.safeParse(req.query);
@@ -124,28 +224,56 @@ changelogRouter.get("/resource/:resourceId", async (req: Request, res: Response)
     return res.status(400).json({
       error: {
         code: "CHANGELOG_INVALID_PAGINATION",
-        message: `Invalid pagination parameters. limit must be between 1 and ${MAX_PAGE_SIZE}, offset must be >= 0.`,
+        message: `Invalid pagination parameters. limit must be between 1 and ${MAX_PAGE_SIZE}, cursor must be a valid cursor, and from/to must be ISO-8601 dates.`,
         details: parsed.error.flatten(),
       },
     });
   }
 
   const limit = parsed.data.limit ?? DEFAULT_PAGE_SIZE;
-  const offset = parsed.data.offset ?? 0;
+  let cursor: ChangelogCursor | undefined;
+  if (parsed.data.cursor) {
+    const decoded = decodeCursor(parsed.data.cursor);
+    if (!decoded) {
+      return res.status(400).json({
+        error: {
+          code: "CHANGELOG_INVALID_PAGINATION",
+          message: "Invalid pagination parameters. cursor is malformed.",
+        },
+      });
+    }
+    cursor = decoded;
+  }
+
+  const entity = parsed.data.entity ?? parsed.data.resourceId;
+  const type = parsed.data.type ?? parsed.data.action;
 
   const page = await changelogService.listEntries(req.params.resourceId, {
     limit,
-    offset,
+    cursor,
+    entity,
+    type,
+    from: parsed.data.from,
+    to: parsed.data.to,
   });
-  const total = (await changelogService.listEntries(req.params.resourceId)).length;
+
+  const hasMore = page.length > limit;
+  const entries = hasMore ? page.slice(0, limit) : page;
+  const last = entries[entries.length - 1];
+  const nextCursor =
+    hasMore && last
+      ? encodeCursor({
+          timestamp: String((last as { timestamp?: unknown }).timestamp ?? ""),
+          entryId: String((last as { entryId?: unknown }).entryId ?? ""),
+        })
+      : null;
 
   return res.json({
-    entries: page,
+    entries,
     pagination: {
       limit,
-      offset,
-      total,
-      hasMore: offset + page.length < total,
+      nextCursor,
+      hasMore,
     },
   });
 });

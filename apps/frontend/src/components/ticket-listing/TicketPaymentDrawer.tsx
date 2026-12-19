@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Drawer, DrawerContent, DrawerTrigger } from "@/components/ui/drawer"
 import { CheckCircle2, Info, Lock, MapPin } from "lucide-react"
+import { formatCurrency } from "@/utils/format"
 
 export type RoomPaymentInfo = {
   priceLabel: string
@@ -68,11 +69,11 @@ const TicketPaymentDrawer = ({ info }: TicketPaymentDrawerProps) => {
                     <div className="mt-3 space-y-2">
                       <div className="flex items-center justify-between text-sm">
                         <span>Amount per month</span>
-                        <span className="">$ {info.monthlyAmount.toLocaleString()}</span>
+                        <span className="">{formatCurrency(info.monthlyAmount)}</span>
                       </div>
                       <div className="flex items-center justify-between text-sm">
                         <span>Occupancy taxes</span>
-                        <span className="">$ {info.occupancyTaxes.toLocaleString()}</span>
+                        <span className="">{formatCurrency(info.occupancyTaxes)}</span>
                       </div>
                     </div>
                     <p className="mt-4 text-sm text-gray-500">{info.billingDescription}</p>
@@ -82,8 +83,8 @@ const TicketPaymentDrawer = ({ info }: TicketPaymentDrawerProps) => {
                   <Card className="border-none py-2 !shadow-none">
                     <CardContent className="px-4 py-0">
                       <div className="flex items-center justify-between text-blue-600 font-semibold text-lg">
-                        <span>$ {info.totalPerMonth.toLocaleString()}/ month</span>
-                        <span className="text-gray-600 text-sm font-normal">Deposit: ${""}{info.depositAmount.toLocaleString()}</span>
+                        <span>{formatCurrency(info.totalPerMonth)}/ month</span>
+                        <span className="text-gray-600 text-sm font-normal">Deposit: {formatCurrency(info.depositAmount)}</span>
                       </div>
                     </CardContent>
                   </Card>
@@ -149,7 +150,7 @@ const TicketPaymentDrawer = ({ info }: TicketPaymentDrawerProps) => {
             <div className="space-y-2">
               <div className="flex items-center justify-between rounded-xl bg-gray-100 p-4 text-sm">
                 <span className="text-gray-600">Amount</span>
-                <span className="font-semibold">{info.refundAmount.toLocaleString()} {info.refundAsset}</span>
+                <span className="font-semibold">{formatCurrency(info.refundAmount, info.refundAsset)}</span>
               </div>
               <div className="flex items-center justify-between rounded-xl bg-gray-100 p-4 text-sm">
                 <span className="text-gray-600">Asset</span>

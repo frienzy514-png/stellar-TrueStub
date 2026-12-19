@@ -1,4 +1,4 @@
-# TrueStub — Contracts (placeholder)
+# TrueStub — Contracts
 
 This is a placeholder Soroban/Rust Cargo workspace, not a Yarn workspace —
 it isn't wired into `apps/frontend` or `apps/backend`, and nothing in the
@@ -20,6 +20,9 @@ contracts don't cover.
 - [`DESIGN.md`](./DESIGN.md) — does TrueStub need a custom Soroban contract?
   Current recommendation: no, stay on Trustless Work's hosted escrow (#27).
 - [`CI.md`](./CI.md) — planned GitHub Actions job for this workspace (#28).
+- [`STATE_MACHINE.md`](./STATE_MACHINE.md) — escrow states and allowed
+  transitions (create/fund/release/refund/dispute/expire), with the errors
+  each rule raises (#812).
 - [`DEPLOYMENT.md`](./DEPLOYMENT.md) — planned testnet deployment flow, once
   a real contract exists (#29). Currently blocked on `DESIGN.md`'s outcome.
 
@@ -29,9 +32,11 @@ contracts don't cover.
 contracts/
 ├── Cargo.toml                  # workspace root
 ├── contracts/
-│   ├── escrow/                 # ticket escrow: config, validation, lookups
+│   ├── escrow/                 # ticket-resale escrow state machine
 │   │   ├── Cargo.toml
-│   │   └── src/{lib.rs,test.rs}
+│   │   ├── AUTHORIZATION.md    # roles, protected methods, and auth assumptions
+│   │   ├── STATE_MACHINE.md    # documented states, transitions, and errors
+│   │   └── src/lib.rs
 │   └── hello-world/            # example contract, safe to delete once a real one lands
 │       ├── Cargo.toml
 │       └── src/lib.rs
@@ -39,75 +44,31 @@ contracts/
 └── .gitignore                  # /target
 ```
 
-Add new contracts as siblings of `hello-world` under `contracts/contracts/`,
-and list each in the workspace root `Cargo.toml`'s `members`.
+The `escrow` contract enforces the state machine documented in
+[`contracts/escrow/STATE_MACHINE.md`](./contracts/escrow/STATE_MACHINE.md)
+(issue #808) and the role model documented in
+[`contracts/escrow/AUTHORIZATION.md`](./contracts/escrow/AUTHORIZATION.md)
+(issue #807). Add new contracts as siblings under `contracts/contracts/`, and
+list each in the workspace root `Cargo.toml`'s `members`.
 
-## Escrow contract
+## Prerequisites
 
-`contracts/escrow` holds a buyer's payment in a supported asset. Failures are
-typed `Error` codes, so clients get `Error(Contract, #N)` and the generated
-`try_*` client methods return them.
-
-| Function | Auth | Behaviour |
-| --- | --- | --- |
-| `initialize(admin, resolver, assets)` | admin | Sets the admin, dispute resolver and supported assets. Once only (`AlreadyInitialized` = 1). |
-| `set_resolver(new_resolver)` | admin | Replaces the dispute resolver. Anyone else fails auth. |
-| `set_asset_supported(asset, supported)` | admin | Adds or removes an accepted asset. |
-| `create_escrow(buyer, seller, asset, amount) -> u64` | buyer | Returns the new ID (from 1). `InvalidAmount` (3) if `amount <= 0`; `UnsupportedAsset` (4) if the asset is not accepted. |
-| `fund(escrow_id)` | buyer | Moves `amount` of `asset` from the buyer to the contract; status becomes `Funded`. `InvalidStatus` (6) if not `Created`; `UnsupportedAsset` (4) if the asset was removed. |
-| `get_escrow(escrow_id) -> Escrow` | none | `id`, `buyer`, `seller`, `asset`, `amount`, `status`. A missing ID returns `EscrowNotFound` (5); it never returns empty data. |
-| `escrow_exists(escrow_id) -> bool` | none | Check an ID without handling an error. |
-| `escrow_count() -> u64` | none | Number of escrows created (= highest ID). |
-| `admin()`, `resolver()`, `is_asset_supported(asset)` | none | Read the current config. `NotInitialized` (2) before `initialize`. |
-
-## Building and testing
-
-Requires the Rust toolchain plus the `wasm32-unknown-unknown` target (and,
-for deploying, the [Soroban CLI](https://developers.stellar.org/docs/tools/developer-tools#soroban-cli)):
+Requires the Rust toolchain plus the `wasm32v1-none` target and the
+[Stellar CLI](https://developers.stellar.org/docs/tools/developer-tools#stellar-cli)
+v25.2.0+ (`soroban-sdk` 29 requires `stellar contract build` and its spec
+shaking step):
 
 ```bash
-rustup target add wasm32-unknown-unknown
+rustup target add wasm32v1-none
 
 cd contracts
-cargo test                                     # run unit tests
-cargo build --target wasm32-unknown-unknown --release   # build the .wasm
+cargo test                        # run unit tests
+stellar contract build --locked   # build the .wasm files
 ```
 
 The built contracts land at
-`target/wasm32-unknown-unknown/release/{escrow,hello_world}.wasm`.
-
-## Toolchain and versions
-
-| Component | Version | Where it is pinned |
-| --- | --- | --- |
-| Rust toolchain | `1.91.0` (+ `rustfmt`, `clippy`) | `rust-toolchain.toml`; `rust-version` in `Cargo.toml` |
-| Wasm target | `wasm32-unknown-unknown` | `rust-toolchain.toml` |
-| `soroban-sdk` | `=29.0.1` | `[workspace.dependencies]` in `Cargo.toml` |
-| `soroban-env-host` | `29.0.1` | `Cargo.lock` |
-| `ed25519-dalek` | `2.2.0` | `Cargo.lock` (see below) |
-
-1.91.0 is the minimum Rust version of `soroban-sdk` 29.0.1. `rustup` reads
-`rust-toolchain.toml` when you run `cargo` inside `contracts/` and installs
-that toolchain and target automatically, so local builds and CI use the same
-compiler. Always build and test with `--locked` so the lockfile is not
-re-resolved.
-
-### Upgrading
-
-1. Read the `soroban-sdk` release notes for breaking changes and its new
-   `rust-version` (MSRV).
-2. Change `soroban-sdk` in `[workspace.dependencies]`. Members use
-   `workspace = true`, so this is the only place to edit.
-3. Set `channel` in `rust-toolchain.toml` and `rust-version` in `Cargo.toml`
-   to at least the new MSRV. Keep the two equal.
-4. Run `cargo update -p soroban-sdk`, check that `ed25519-dalek` is still on
-   2.x, and commit `Cargo.lock`.
-5. `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`,
-   `cargo test --locked`, then the wasm build. Delete and regenerate
-   `test_snapshots/` only if the changes are expected.
-6. If a newer `stellar` CLI or network rejects `wasm32-unknown-unknown`
-   builds, switch the target to `wasm32v1-none` in `rust-toolchain.toml`,
-   this README and the CI workflow together.
+`target/wasm32v1-none/release/hello_world.wasm` and
+`target/wasm32v1-none/release/escrow.wasm`.
 
 `Cargo.lock` is committed on purpose (standard for contract crates, unlike
 most Rust libraries) — `soroban-env-host`'s own dependency range
