@@ -20,26 +20,14 @@ Install a stable Rust toolchain, add the Wasm target, and install the Stellar
 CLI (`stellar`). From the repository root:
 
 ```bash
-rustup target add wasm32-unknown-unknown
+soroban contract deploy \
+  --wasm target/wasm32v1-none/release/<contract>.wasm \
+  --source <funded-account-name> \
+  --network testnet
 ```
 
-Configure a CLI network alias for Stellar Testnet. These values are the
-Soroban RPC endpoint and testnet passphrase; use the CLI's current network
-configuration command if its syntax differs from your installed version:
-
-```bash
-stellar network add --global testnet \
-  --rpc-url https://soroban-testnet.stellar.org \
-  --network-passphrase 'Test SDF Network ; September 2015'
-```
-
-Create and fund a testnet identity. Funding uses Friendbot and is for test
-assets only:
-
-```bash
-stellar keys generate testnet-deployer --network testnet
-stellar keys fund testnet-deployer --network testnet
-```
+It should build the contract first (`stellar contract build --locked`), then
+deploy, then print the resulting contract ID.
 
 Required deployment values:
 

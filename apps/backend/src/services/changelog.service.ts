@@ -127,6 +127,26 @@ export interface ChangelogPaginationOptions {
 }
 
 /**
+ * Cursor-based pagination + filtering options for listing changelog entries
+ * (issue #784).
+ *
+ * - `limit`  — page size, clamped to `[1, MAX_CHANGELOG_PAGE_SIZE]`.
+ * - `cursor` — opaque cursor returned as `nextCursor` by a previous page.
+ * - `entity` — filter by `resourceId` (the affected entity).
+ * - `type`   — filter by `action` (entry type from the taxonomy).
+ * - `from`   — inclusive lower bound on `timestamp` (ISO string or Date).
+ * - `to`     — inclusive upper bound on `timestamp` (ISO string or Date).
+ */
+export interface ChangelogQueryOptions {
+  limit?: number;
+  cursor?: string | null;
+  entity?: string;
+  type?: string;
+  from?: string | Date;
+  to?: string | Date;
+}
+
+/**
  * A bounded page of changelog entries, mirroring the pagination shape used
  * elsewhere in the app (EscrowTable, WalletAddressTable).
  */
@@ -136,6 +156,22 @@ export interface ChangelogPage {
   limit: number;
   offset: number;
   hasMore: boolean;
+  /** Opaque cursor for the next page, or `null` when no more results exist. */
+  nextCursor: string | null;
+}
+
+/**
+ * Response shape for the cursor/filter-based changelog query (issue #784).
+ *
+ * `total` is the number of entries matching the filters (before pagination).
+ * `nextCursor` is `null` when there are no further pages.
+ */
+export interface ChangelogCursorPage {
+  entries: ChangelogEntry[];
+  total: number;
+  limit: number;
+  hasMore: boolean;
+  nextCursor: string | null;
 }
 
 /** Default page size when the caller does not specify a `limit`. */
@@ -185,6 +221,8 @@ export interface ChangelogStore {
   set(entryId: string, entry: ChangelogEntry): Promise<void>;
   delete(entryId: string): Promise<boolean>;
   listByResource(resourceId: string): Promise<ChangelogEntry[]>;
+  /** Returns every entry held in this store (used for cross-entity queries). */
+  listAll(): Promise<ChangelogEntry[]>;
   /** Returns the current number of entries held in this store. */
   readonly size: number;
 }
@@ -217,6 +255,10 @@ export class InMemoryChangelogStore implements ChangelogStore {
     }
     // Return in chronological order
     return entries.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  }
+
+  async listAll(): Promise<ChangelogEntry[]> {
+    return Array.from(this.store.values());
   }
 
   get size(): number {
@@ -424,6 +466,76 @@ export class ChangelogService {
   }
 
   /**
+   * Cursor/filter-based query over changelog entries (issue #784).
+   *
+   * Filters:
+   *  - `entity` — matches `resourceId` exactly.
+   *  - `type`   — matches `action` exactly.
+   *  - `from` / `to` — inclusive `timestamp` range bounds.
+   *
+   * Results are ordered deterministically by `timestamp` ascending, then
+   * `entryId` ascending, so cursors are stable across pages. The cursor
+   * encodes the position of the last returned entry; `nextCursor` is `null`
+   * when there are no further results.
+   */
+  async queryEntries(options: ChangelogQueryOptions = {}): Promise<ChangelogCursorPage> {
+    const limit = this.normalizeLimit(options.limit);
+    const fromMs = this.parseBound(options.from);
+    const toMs = this.parseBound(options.to);
+
+    const all = options.entity
+      ? await this.store.listByResource(options.entity)
+      : await this.store.listAll();
+
+    const filtered = all
+      .filter((entry) => {
+        if (options.type && entry.action !== options.type) {
+          return false;
+        }
+        const ts = Date.parse(entry.timestamp);
+        if (fromMs !== undefined && ts < fromMs) {
+          return false;
+        }
+        if (toMs !== undefined && ts > toMs) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const byTime = a.timestamp.localeCompare(b.timestamp);
+        return byTime !== 0 ? byTime : a.entryId.localeCompare(b.entryId);
+      });
+
+    const cursor = this.decodeCursor(options.cursor);
+    let startIndex = 0;
+    if (cursor) {
+      startIndex = filtered.findIndex((entry) => {
+        const byTime = entry.timestamp.localeCompare(cursor.timestamp);
+        if (byTime !== 0) {
+          return byTime > 0;
+        }
+        return entry.entryId.localeCompare(cursor.entryId) > 0;
+      });
+      if (startIndex === -1) {
+        startIndex = filtered.length;
+      }
+    }
+
+    const entries = filtered.slice(startIndex, startIndex + limit);
+    const hasMore = startIndex + entries.length < filtered.length;
+    const last = entries[entries.length - 1];
+    const nextCursor = hasMore && last ? this.encodeCursor(last) : null;
+
+    return {
+      entries,
+      total: filtered.length,
+      limit,
+      hasMore,
+      nextCursor,
+    };
+  }
+
+  /**
    * Returns a bounded page of entries for a given resource, sorted
    * chronologically.
    *
@@ -441,16 +553,52 @@ export class ChangelogService {
     const all = await this.store.listByResource(resourceId);
     const entries = all.slice(offset, offset + limit);
 
+    const hasMore = offset + entries.length < all.length;
+    const last = entries[entries.length - 1];
     return {
       entries,
       total: all.length,
       limit,
       offset,
-      hasMore: offset + entries.length < all.length,
+      hasMore,
+      nextCursor: hasMore && last ? this.encodeCursor(last) : null,
     };
   }
 
   // ── Private ──────────────────────────────────────────────────────────────
+
+  private parseBound(value?: string | Date): number | undefined {
+    if (value === undefined) {
+      return undefined;
+    }
+    const ms = value instanceof Date ? value.getTime() : Date.parse(value);
+    return Number.isFinite(ms) ? ms : undefined;
+  }
+
+  private encodeCursor(entry: ChangelogEntry): string {
+    return Buffer.from(
+      JSON.stringify({ timestamp: entry.timestamp, entryId: entry.entryId }),
+      "utf8"
+    ).toString("base64url");
+  }
+
+  private decodeCursor(cursor?: string | null): { timestamp: string; entryId: string } | null {
+    if (!cursor) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as {
+        timestamp?: unknown;
+        entryId?: unknown;
+      };
+      if (typeof parsed.timestamp === "string" && typeof parsed.entryId === "string") {
+        return { timestamp: parsed.timestamp, entryId: parsed.entryId };
+      }
+    } catch {
+      // Malformed cursor — treat as the start of the result set
+    }
+    return null;
+  }
 
   private normalizeLimit(limit?: number): number {
     if (limit === undefined || !Number.isFinite(limit)) {
