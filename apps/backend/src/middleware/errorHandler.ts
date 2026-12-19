@@ -44,6 +44,19 @@ function isCorsError(err: unknown): boolean {
   );
 }
 
+function isTimeoutError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const code = (err as { code?: unknown }).code;
+  return (
+    code === "TRUSTLESS_WORK_TIMEOUT" ||
+    code === "ETIMEDOUT" ||
+    code === "ECONNABORTED" ||
+    err.name === "TimeoutError" ||
+    err.name === "AbortError" ||
+    /timed?\s*out/i.test(err.message)
+  );
+}
+
 // ── Middleware ─────────────────────────────────────────────────────────────
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -68,6 +81,19 @@ export const errorHandler: ErrorRequestHandler = (
     req.log?.warn({ err }, message);
     res.status(403).json({
       error: { code: "CORS_FORBIDDEN", message: "Cross-origin request blocked." },
+    });
+    return;
+  }
+
+  // ── External Trustless Work timeouts ─────────────────────────────────────
+  // Map upstream timeouts to a safe 504 without leaking internals.
+  if (isTimeoutError(err)) {
+    req.log?.warn({ err }, "Upstream Trustless Work request timed out");
+    res.status(504).json({
+      error: {
+        code: "TRUSTLESS_WORK_TIMEOUT",
+        message: "The Trustless Work service did not respond in time. Please try again later.",
+      },
     });
     return;
   }

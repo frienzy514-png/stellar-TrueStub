@@ -30,6 +30,8 @@ import { adminUsersRouter } from "./routes/admin-users";
 import { syncUserRouter } from "./routes/sync-user";
 // Issue #630 — platform-wide operator analytics (admin-only by design)
 import { analyticsRouter } from "./routes/analytics";
+// Issue #783 — escrow status lookup by contract/engagement ID
+import { escrowStatusRouter } from "./routes/escrow-status";
 import { startDisputeResolverBalanceMonitor } from "./services/dispute-resolver-balance.service";
 import { startInMemoryStoreMonitor } from "./services/in-memory-store-monitor";
 import { assertFirebaseAdminConfigured } from "./config/firebase-startup-check";
@@ -49,8 +51,14 @@ export function createApp(): Express {
   app.use(helmetMiddleware);
   app.use(corsMiddleware);
   app.use(requestLogger);
-  // Keep the raw bytes for HMAC-verified webhooks (see routes/webhooks.ts).
-  app.use(express.json({ verify: captureRawBody }));
+  // #798 — explicit, env-configurable request body size limits for all write
+  // routes. Oversized payloads are rejected by body-parser with 413
+  // (Payload Too Large) before any route handler runs; the error handler maps
+  // that to a consistent JSON response. The same cap applies to urlencoded
+  // bodies and to the raw bytes captured for HMAC-verified webhooks.
+  const bodySizeLimit = env.BODY_SIZE_LIMIT;
+  app.use(express.json({ limit: bodySizeLimit, verify: captureRawBody }));
+  app.use(express.urlencoded({ limit: bodySizeLimit, extended: true }));
   app.use("/api/auth", authRateLimiter);
   app.use("/api/auth/recovery-codes", recoveryCodesRouter);
   app.use("/health", healthRouter);
@@ -79,6 +87,8 @@ export function createApp(): Express {
   // per-user/tenant filter. That is intentional: it is an operator-only view,
   // so admin gating is the access control. See docs/ANALYTICS_ACCESS_MODEL.md.
   app.use("/api/analytics", requireAdmin, analyticsRouter);
+  // #783 — escrow status lookup by contract/engagement ID (auth required)
+  app.use("/api/escrow", writeRateLimiter, requireAuth, escrowStatusRouter);
   app.use(errorHandler);
   return app;
 }

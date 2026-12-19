@@ -12,6 +12,7 @@ export interface DependencyHealth {
 export interface DeepHealthResult {
   status: "healthy" | "degraded" | "down";
   service: "truestub-backend";
+  webhookVerificationConfigured: boolean;
   dependencies: {
     postgres: DependencyHealth;
     hasura: DependencyHealth;
@@ -55,6 +56,10 @@ async function checkHasura(): Promise<DependencyHealth> {
   }
 }
 
+function isWebhookVerificationConfigured(): boolean {
+  return Boolean(env.WEBHOOK_SECRET);
+}
+
 export async function checkDeepHealth(): Promise<DeepHealthResult> {
   const [postgres, hasura] = await Promise.all([checkPostgres(), checkHasura()]);
   const dependencies = { postgres, hasura };
@@ -64,6 +69,7 @@ export async function checkDeepHealth(): Promise<DeepHealthResult> {
   return {
     status: healthy === statuses.length ? "healthy" : healthy === 0 ? "down" : "degraded",
     service: "truestub-backend",
+    webhookVerificationConfigured: isWebhookVerificationConfigured(),
     dependencies,
   };
 }

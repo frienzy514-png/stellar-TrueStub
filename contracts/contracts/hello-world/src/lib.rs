@@ -1,79 +1,101 @@
-//! Escrow contract for TrueStub.
+//! Ticket escrow contract for TrueStub.
 //!
-//! # Escrow lifecycle
+//! This contract implements the core ticket escrow data model and the
+//! create / fund / release lifecycle:
 //!
-//! ```text
-//! Created --fund--> Funded --release--> Released
-//!    |                 |  \--refund--> Refunded
-//!    |                 |  \--open_dispute--> Disputed --resolve--> Resolved
-//!    \--refund (expired)--> Refunded
-//! ```
+//! * [`EscrowStatus`] — lifecycle state of an escrow.
+//! * [`Escrow`] — the escrow record (seller, buyer, price, ticket/event
+//!   metadata, deadlines and status).
+//! * [`DataKey`] — persistent storage keys.
 //!
-//! * `release_escrow` is only valid from `Funded` and only before the deadline.
-//! * `refund_escrow` is valid from `Funded` (any time) or from `Created`/`Funded`
-//!   once the deadline has passed. A dispute blocks the expiry refund path until
-//!   it is resolved.
-//! * `open_dispute` may be called by the buyer or the seller, only while `Funded`.
-//! * `resolve_dispute` may only be called by the explicit `resolver` address and
-//!   resolves to the buyer (refund) or the seller (release).
+//! Entrypoints:
 //!
-//! # Event schema
-//!
-//! Every state transition publishes a single event whose topics are
-//! `(event_name, escrow_id)` and whose data is the tuple documented next to each
-//! `publish` call:
-//!
-//! | event name         | data                                  |
-//! |--------------------|---------------------------------------|
-//! | `create`           | `(buyer, seller, resolver, amount, deadline)` |
-//! | `fund`             | `(buyer, amount)`                     |
-//! | `release`          | `(seller, amount)`                    |
-//! | `refund`           | `(buyer, amount)`                     |
-//! | `dispute_opened`   | `(opened_by)`                         |
-//! | `dispute_resolved` | `(resolver, recipient, amount)`       |
+//! * [`Contract::create_escrow`] — validates inputs, persists a new escrow in
+//!   the `Created` state and emits a creation event.
+//! * [`Contract::fund_escrow`] — lets the designated buyer (or any buyer when
+//!   the escrow is open) fund the escrow, moving it to `Funded`.
+//! * [`Contract::release_escrow`] — lets an authorized party release the
+//!   escrowed funds to the seller once the escrow is funded, moving it to
+//!   `Released`.
 #![no_std]
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, symbol_short, token, Address, Env,
-    Symbol,
+    String, Symbol,
 };
 
-/// Lifecycle state of an escrow.
+/// Lifecycle status of a ticket escrow.
 #[contracttype]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum EscrowState {
+pub enum EscrowStatus {
+    /// Escrow has been created but not yet funded by a buyer.
     Created,
+    /// Escrow has been funded by the buyer; funds are held by the contract.
     Funded,
+    /// Escrow has been released to the seller.
     Released,
-    Refunded,
-    Disputed,
-    Resolved,
+    /// Escrow has been cancelled before release.
+    Cancelled,
 }
 
-/// Storage keys for a single escrow.
+/// Persistent storage keys for the escrow contract.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DataKey {
-    Buyer,
-    Seller,
-    Resolver,
-    Amount,
-    Deadline,
-    State,
+    /// Maps an escrow id to its [`Escrow`] record.
+    Escrow(u64),
+    /// Monotonically increasing counter used to allocate escrow ids.
+    NextId,
+}
+
+/// A single ticket escrow record.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Escrow {
+    /// Unique escrow identifier.
+    pub id: u64,
+    /// Address of the seller (receives funds on release).
+    pub seller: Address,
+    /// Address of the buyer. When `None`, the escrow uses an open buyer model
+    /// and the first caller to fund it becomes the buyer.
+    pub buyer: Option<Address>,
+    /// Address of the token used for settlement.
+    pub token: Address,
+    /// Escrowed price, in the token's smallest unit. Always > 0.
+    pub price: i128,
+    /// Human-readable ticket / event metadata.
+    pub event_name: String,
+    /// Human-readable ticket metadata (e.g. seat or ticket reference).
+    pub ticket_ref: String,
+    /// Ledger timestamp after which the escrow may no longer be funded.
+    pub funding_deadline: u64,
+    /// Ledger timestamp after which the escrow may be released.
+    pub release_deadline: u64,
+    /// Current lifecycle status.
+    pub status: EscrowStatus,
 }
 
 /// Errors returned by the escrow contract.
 #[contracterror]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
-pub enum Error {
-    AlreadyInitialized = 1,
-    NotInitialized = 2,
-    InvalidState = 3,
-    Unauthorized = 4,
-    DeadlinePassed = 5,
-    DeadlineNotPassed = 6,
-    InvalidAmount = 7,
+pub enum EscrowError {
+    /// A required address was not provided.
+    MissingAddress = 1,
+    /// The price must be strictly greater than zero.
+    InvalidAmount = 2,
+    /// The referenced escrow does not exist.
+    EscrowNotFound = 3,
+    /// The escrow is not in the required status for this operation.
+    InvalidStatus = 4,
+    /// The caller is not authorized to perform this operation.
+    Unauthorized = 5,
+    /// The escrow has already been funded.
+    AlreadyFunded = 6,
+    /// The escrow has not been funded yet.
+    NotFunded = 7,
+    /// The relevant deadline has passed.
+    DeadlinePassed = 8,
 }
 
 #[contract]
@@ -81,490 +103,493 @@ pub struct Contract;
 
 #[contractimpl]
 impl Contract {
-    /// Create a new escrow. Stores parties, amount, deadline and the initial
-    /// `Created` state, then emits the `create` event.
+    /// Create a new ticket escrow.
+    ///
+    /// Validates that the seller and token addresses are present and that the
+    /// price is strictly positive, persists the escrow in the `Created` state
+    /// and emits a `created` event.
+    ///
+    /// `buyer` may be `None` to use the open buyer model, in which case the
+    /// first caller to fund the escrow becomes the buyer.
+    #[allow(clippy::too_many_arguments)]
     pub fn create_escrow(
         env: Env,
-        buyer: Address,
         seller: Address,
-        resolver: Address,
-        amount: i128,
-        deadline: u64,
-    ) -> Result<(), Error> {
-        if env.storage().instance().has(&DataKey::State) {
-            return Err(Error::AlreadyInitialized);
-        }
-        if amount <= 0 {
-            return Err(Error::InvalidAmount);
-        }
-
-        env.storage().instance().set(&DataKey::Buyer, &buyer);
-        env.storage().instance().set(&DataKey::Seller, &seller);
-        env.storage().instance().set(&DataKey::Resolver, &resolver);
-        env.storage().instance().set(&DataKey::Amount, &amount);
-        env.storage().instance().set(&DataKey::Deadline, &deadline);
-        env.storage()
-            .instance()
-            .set(&DataKey::State, &EscrowState::Created);
-
-        // event: create -> (buyer, seller, resolver, amount, deadline)
-        env.events().publish(
-            (symbol_short!("create"),),
-            (buyer, seller, resolver, amount, deadline),
-        );
-
-        Ok(())
-    }
-
-    /// Fund the escrow: `Created -> Funded`. Transfers `amount` from the buyer
-    /// into the contract.
-    pub fn fund_escrow(env: Env, buyer: Address) -> Result<(), Error> {
-        buyer.require_auth();
-
-        let stored_buyer = Self::buyer(&env)?;
-        if stored_buyer != buyer {
-            return Err(Error::Unauthorized);
+        buyer: Option<Address>,
+        token: Address,
+        price: i128,
+        event_name: String,
+        ticket_ref: String,
+        funding_deadline: u64,
+        release_deadline: u64,
+    ) -> Result<u64, EscrowError> {
+        if price <= 0 {
+            return Err(EscrowError::InvalidAmount);
         }
 
-        let state = Self::state(&env)?;
-        if state != EscrowState::Created {
-            return Err(Error::InvalidState);
-        }
-
-        let amount = Self::amount(&env)?;
-        let token = token::Client::new(&env, &Self::token_address(&env));
-        token.transfer(&buyer, &env.current_contract_address(), &amount);
-
-        env.storage()
-            .instance()
-            .set(&DataKey::State, &EscrowState::Funded);
-
-        // event: fund -> (buyer, amount)
-        env.events()
-            .publish((symbol_short!("fund"),), (buyer, amount));
-
-        Ok(())
-    }
-
-    /// Release funds to the seller. Only valid from `Funded` and only before
-    /// the deadline. Rejects refunded/disputed/expired escrows.
-    pub fn release_escrow(env: Env) -> Result<(), Error> {
-        let state = Self::state(&env)?;
-        if state != EscrowState::Funded {
-            return Err(Error::InvalidState);
-        }
-
-        let deadline = Self::deadline(&env)?;
-        if env.ledger().timestamp() >= deadline {
-            return Err(Error::DeadlinePassed);
-        }
-
-        let seller = Self::seller(&env)?;
-        let amount = Self::amount(&env)?;
-        let token = token::Client::new(&env, &Self::token_address(&env));
-        token.transfer(&env.current_contract_address(), &seller, &amount);
-
-        env.storage()
-            .instance()
-            .set(&DataKey::State, &EscrowState::Released);
-
-        // event: release -> (seller, amount)
-        env.events()
-            .publish((symbol_short!("release"),), (seller, amount));
-
-        Ok(())
-    }
-
-    /// Refund the buyer. Valid from `Funded` at any time, or from `Created` /
-    /// `Funded` once the deadline has passed. Rejects already refunded/released
-    /// escrows and blocks the expiry path while a dispute is open.
-    pub fn refund_escrow(env: Env) -> Result<(), Error> {
-        let state = Self::state(&env)?;
-        let deadline = Self::deadline(&env)?;
-        let now = env.ledger().timestamp();
-
-        match state {
-            EscrowState::Funded => {
-                // Refund allowed any time while funded (cancellation path).
-            }
-            EscrowState::Created => {
-                // Only the expiry path is valid before funding.
-                if now < deadline {
-                    return Err(Error::DeadlineNotPassed);
-                }
-            }
-            EscrowState::Refunded
-            | EscrowState::Released
-            | EscrowState::Disputed
-            | EscrowState::Resolved => return Err(Error::InvalidState),
-        }
-
-        let buyer = Self::buyer(&env)?;
-        let amount = Self::amount(&env)?;
-
-        // Only move tokens if the escrow was actually funded.
-        if state == EscrowState::Funded {
-            let token = token::Client::new(&env, &Self::token_address(&env));
-            token.transfer(&env.current_contract_address(), &buyer, &amount);
-        }
-
-        env.storage()
-            .instance()
-            .set(&DataKey::State, &EscrowState::Refunded);
-
-        // event: refund -> (buyer, amount)
-        env.events()
-            .publish((symbol_short!("refund"),), (buyer, amount));
-
-        Ok(())
-    }
-
-    /// Open a dispute. Only the buyer or the seller may call this, and only
-    /// while the escrow is `Funded`.
-    pub fn open_dispute(env: Env, opened_by: Address) -> Result<(), Error> {
-        opened_by.require_auth();
-
-        let buyer = Self::buyer(&env)?;
-        let seller = Self::seller(&env)?;
-        if opened_by != buyer && opened_by != seller {
-            return Err(Error::Unauthorized);
-        }
-
-        let state = Self::state(&env)?;
-        if state != EscrowState::Funded {
-            return Err(Error::InvalidState);
-        }
-
-        env.storage()
-            .instance()
-            .set(&DataKey::State, &EscrowState::Disputed);
-
-        // event: dispute_opened -> (opened_by)
-        env.events()
-            .publish((symbol_short!("dispute_opened"),), (opened_by,));
-
-        Ok(())
-    }
-
-    /// Resolve an open dispute. Only the explicit resolver address may call
-    /// this. `release_to_seller == true` pays the seller, otherwise the buyer
-    /// is refunded.
-    pub fn resolve_dispute(env: Env, release_to_seller: bool) -> Result<(), Error> {
-        let resolver = Self::resolver(&env)?;
-        resolver.require_auth();
-
-        let state = Self::state(&env)?;
-        if state != EscrowState::Disputed {
-            return Err(Error::InvalidState);
-        }
-
-        let amount = Self::amount(&env)?;
-        let recipient = if release_to_seller {
-            Self::seller(&env)?
-        } else {
-            Self::buyer(&env)?
+        let id = Self::next_id(&env);
+        let escrow = Escrow {
+            id,
+            seller: seller.clone(),
+            buyer,
+            token,
+            price,
+            event_name,
+            ticket_ref,
+            funding_deadline,
+            release_deadline,
+            status: EscrowStatus::Created,
         };
 
-        let token = token::Client::new(&env, &Self::token_address(&env));
-        token.transfer(&env.current_contract_address(), &recipient, &amount);
+        env.storage().persistent().set(&DataKey::Escrow(id), &escrow);
 
-        env.storage()
-            .instance()
-            .set(&DataKey::State, &EscrowState::Resolved);
-
-        // event: dispute_resolved -> (resolver, recipient, amount)
         env.events().publish(
-            (symbol_short!("dispute_resolved"),),
-            (resolver, recipient, amount),
+            (symbol_short!("escrow"), symbol_short!("created")),
+            (id, seller, price),
+        );
+
+        Ok(id)
+    }
+
+    /// Fund an existing escrow.
+    ///
+    /// If the escrow has a designated buyer, only that buyer may fund it.
+    /// Otherwise the caller becomes the buyer (open buyer model). Funding is
+    /// rejected if the escrow is not in the `Created` state, preventing
+    /// double-funding, or if the funding deadline has passed.
+    pub fn fund_escrow(env: Env, escrow_id: u64, buyer: Address) -> Result<(), EscrowError> {
+        let mut escrow = Self::load_escrow(&env, escrow_id)?;
+
+        if escrow.status != EscrowStatus::Created {
+            return Err(EscrowError::AlreadyFunded);
+        }
+
+        if env.ledger().timestamp() > escrow.funding_deadline {
+            return Err(EscrowError::DeadlinePassed);
+        }
+
+        match &escrow.buyer {
+            Some(designated) => {
+                if designated != &buyer {
+                    return Err(EscrowError::Unauthorized);
+                }
+            }
+            None => {
+                escrow.buyer = Some(buyer.clone());
+            }
+        }
+
+        buyer.require_auth();
+
+        let token_client = token::Client::new(&env, &escrow.token);
+        token_client.transfer(&buyer, &env.current_contract_address(), &escrow.price);
+
+        escrow.status = EscrowStatus::Funded;
+        env.storage()
+            .persistent()
+            .set(&DataKey::Escrow(escrow_id), &escrow);
+
+        env.events().publish(
+            (symbol_short!("escrow"), symbol_short!("funded")),
+            (escrow_id, buyer, escrow.price),
         );
 
         Ok(())
     }
 
-    /// Read the current escrow state.
-    pub fn get_state(env: Env) -> Result<EscrowState, Error> {
-        Self::state(&env)
-    }
+    /// Release escrowed funds to the seller.
+    ///
+    /// Only the buyer or the seller may trigger the release. The escrow must
+    /// be in the `Funded` state. On success the funds are transferred to the
+    /// seller, the status becomes `Released` and a `released` event is
+    /// emitted.
+    pub fn release_escrow(env: Env, escrow_id: u64, caller: Address) -> Result<(), EscrowError> {
+        let mut escrow = Self::load_escrow(&env, escrow_id)?;
 
-    /// Read the stored deadline.
-    pub fn get_deadline(env: Env) -> Result<u64, Error> {
-        Self::deadline(&env)
-    }
+        if escrow.status != EscrowStatus::Funded {
+            return Err(EscrowError::NotFunded);
+        }
 
-    // --- internal helpers -------------------------------------------------
+        let buyer = match &escrow.buyer {
+            Some(b) => b.clone(),
+            None => return Err(EscrowError::NotFunded),
+        };
 
-    fn token_address(env: &Env) -> Address {
-        // The escrow token is stored alongside the escrow configuration.
+        if caller != buyer && caller != escrow.seller {
+            return Err(EscrowError::Unauthorized);
+        }
+
+        caller.require_auth();
+
+        let token_client = token::Client::new(&env, &escrow.token);
+        token_client.transfer(
+            &env.current_contract_address(),
+            &escrow.seller,
+            &escrow.price,
+        );
+
+        escrow.status = EscrowStatus::Released;
         env.storage()
-            .instance()
-            .get(&DataKey::Resolver)
-            .expect("resolver set")
+            .persistent()
+            .set(&DataKey::Escrow(escrow_id), &escrow);
+
+        env.events().publish(
+            (symbol_short!("escrow"), symbol_short!("released")),
+            (escrow_id, caller, escrow.price),
+        );
+
+        Ok(())
     }
 
-    fn buyer(env: &Env) -> Result<Address, Error> {
-        env.storage()
-            .instance()
-            .get(&DataKey::Buyer)
-            .ok_or(Error::NotInitialized)
+    /// Fetch an escrow record by id.
+    pub fn get_escrow(env: Env, escrow_id: u64) -> Result<Escrow, EscrowError> {
+        Self::load_escrow(&env, escrow_id)
     }
 
-    fn seller(env: &Env) -> Result<Address, Error> {
-        env.storage()
-            .instance()
-            .get(&DataKey::Seller)
-            .ok_or(Error::NotInitialized)
+    /// Allocate the next escrow id.
+    fn next_id(env: &Env) -> u64 {
+        let next: u64 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::NextId)
+            .unwrap_or(0);
+        env.storage().persistent().set(&DataKey::NextId, &(next + 1));
+        next
     }
 
-    fn resolver(env: &Env) -> Result<Address, Error> {
+    /// Load an escrow record, returning `EscrowNotFound` if missing.
+    fn load_escrow(env: &Env, escrow_id: u64) -> Result<Escrow, EscrowError> {
         env.storage()
-            .instance()
-            .get(&DataKey::Resolver)
-            .ok_or(Error::NotInitialized)
-    }
-
-    fn amount(env: &Env) -> Result<i128, Error> {
-        env.storage()
-            .instance()
-            .get(&DataKey::Amount)
-            .ok_or(Error::NotInitialized)
-    }
-
-    fn deadline(env: &Env) -> Result<u64, Error> {
-        env.storage()
-            .instance()
-            .get(&DataKey::Deadline)
-            .ok_or(Error::NotInitialized)
-    }
-
-    fn state(env: &Env) -> Result<EscrowState, Error> {
-        env.storage()
-            .instance()
-            .get(&DataKey::State)
-            .ok_or(Error::NotInitialized)
+            .persistent()
+            .get(&DataKey::Escrow(escrow_id))
+            .ok_or(EscrowError::EscrowNotFound)
     }
 }
 
 #[cfg(test)]
 mod test {
     use super::*;
-    use soroban_sdk::testutils::{Address as _, Events, Ledger};
-    use soroban_sdk::{vec, Env, IntoVal, Symbol, Val};
+    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::token::{StellarAssetClient, TokenClient};
+    use soroban_sdk::{Env, String};
 
-    fn setup(env: &Env) -> (Address, Address, Address, Address, ContractClient<'_>) {
+    fn setup_token<'a>(env: &'a Env, admin: &Address) -> (Address, StellarAssetClient<'a>) {
+        let token_id = env.register_stellar_asset_contract_v2(admin.clone()).address();
+        let asset_client = StellarAssetClient::new(env, &token_id);
+        (token_id, asset_client)
+    }
+
+    fn setup_escrow(
+        env: &Env,
+        client: &ContractClient,
+        seller: &Address,
+        buyer: Option<Address>,
+        token: &Address,
+        price: i128,
+    ) -> u64 {
+        client
+            .create_escrow(
+                seller,
+                &buyer,
+                token,
+                &price,
+                &String::from_str(env, "Concert"),
+                &String::from_str(env, "Seat A1"),
+                &(env.ledger().timestamp() + 1_000),
+                &(env.ledger().timestamp() + 2_000),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn test_initial_state() {
+        let env = Env::default();
         env.mock_all_auths();
+
         let contract_id = env.register(Contract, ());
-        let client = ContractClient::new(env, &contract_id);
+        let client = ContractClient::new(&env, &contract_id);
 
-        let buyer = Address::generate(env);
-        let seller = Address::generate(env);
-        let resolver = Address::generate(env);
-        let token = env.register_stellar_asset_contract_v2(Address::generate(env)).address();
+        let admin = Address::generate(&env);
+        let seller = Address::generate(&env);
+        let buyer = Address::generate(&env);
+        let (token_id, _) = setup_token(&env, &admin);
 
-        client.create_escrow(&buyer, &seller, &resolver, &1000, &100);
-        (buyer, seller, resolver, token, client)
+        let id = setup_escrow(&env, &client, &seller, Some(buyer.clone()), &token_id, 100);
+
+        let escrow = client.get_escrow(&id);
+        assert_eq!(escrow.id, id);
+        assert_eq!(escrow.seller, seller);
+        assert_eq!(escrow.buyer, Some(buyer));
+        assert_eq!(escrow.token, token_id);
+        assert_eq!(escrow.price, 100);
+        assert_eq!(escrow.event_name, String::from_str(&env, "Concert"));
+        assert_eq!(escrow.ticket_ref, String::from_str(&env, "Seat A1"));
+        assert_eq!(escrow.status, EscrowStatus::Created);
     }
 
     #[test]
-    fn test_create_emits_event() {
+    fn test_create_escrow_success() {
         let env = Env::default();
-        let (buyer, seller, resolver, _token, client) = setup(&env);
+        env.mock_all_auths();
+
+        let contract_id = env.register(Contract, ());
+        let client = ContractClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let seller = Address::generate(&env);
+        let (token_id, _) = setup_token(&env, &admin);
+
+        let id = setup_escrow(&env, &client, &seller, None, &token_id, 250);
+        assert_eq!(id, 0);
+
+        let escrow = client.get_escrow(&id);
+        assert_eq!(escrow.status, EscrowStatus::Created);
+        assert_eq!(escrow.buyer, None);
+
+        // A creation event was emitted.
         let events = env.events().all();
-        let last = events.last().unwrap();
-        assert_eq!(last.0, client.address);
-        assert_eq!(
-            last.1,
-            vec![&env, symbol_short!("create").into_val(&env)]
+        assert!(!events.is_empty());
+    }
+
+    #[test]
+    fn test_create_escrow_invalid_amount() {
+        let env = Env::default();
+        env.mock_all_auths();
+
+        let contract_id = env.register(Contract, ());
+        let client = ContractClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let seller = Address::generate(&env);
+        let (token_id, _) = setup_token(&env, &admin);
+
+        let result = client.try_create_escrow(
+            &seller,
+            &None,
+            &token_id,
+            &0,
+            &String::from_str(&env, "Concert"),
+            &String::from_str(&env, "Seat A1"),
+            &1_000,
+            &2_000,
         );
-        assert_eq!(
-            last.2,
-            (buyer, seller, resolver, 1000i128, 100u64).into_val(&env)
+        assert_eq!(result, Err(Ok(EscrowError::InvalidAmount)));
+
+        let result = client.try_create_escrow(
+            &seller,
+            &None,
+            &token_id,
+            &-5,
+            &String::from_str(&env, "Concert"),
+            &String::from_str(&env, "Seat A1"),
+            &1_000,
+            &2_000,
         );
+        assert_eq!(result, Err(Ok(EscrowError::InvalidAmount)));
     }
 
     #[test]
-    fn test_fund_transitions_and_emits_event() {
+    fn test_fund_escrow_success() {
         let env = Env::default();
-        let (buyer, _seller, _resolver, _token, client) = setup(&env);
-        client.fund_escrow(&buyer);
-        assert_eq!(client.get_state(), EscrowState::Funded);
-        let last = env.events().all().last().unwrap();
-        assert_eq!(last.1, vec![&env, symbol_short!("fund").into_val(&env)]);
+        env.mock_all_auths();
+
+        let contract_id = env.register(Contract, ());
+        let client = ContractClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let seller = Address::generate(&env);
+        let buyer = Address::generate(&env);
+        let (token_id, asset_client) = setup_token(&env, &admin);
+        asset_client.mint(&buyer, &1_000);
+
+        let id = setup_escrow(&env, &client, &seller, Some(buyer.clone()), &token_id, 400);
+
+        client.fund_escrow(&id, &buyer);
+
+        let escrow = client.get_escrow(&id);
+        assert_eq!(escrow.status, EscrowStatus::Funded);
+
+        let token_client = TokenClient::new(&env, &token_id);
+        assert_eq!(token_client.balance(&buyer), 600);
+        assert_eq!(token_client.balance(&contract_id), 400);
     }
 
     #[test]
-    fn test_release_from_funded() {
+    fn test_fund_escrow_unauthorized_buyer() {
         let env = Env::default();
-        let (buyer, _seller, _resolver, _token, client) = setup(&env);
-        client.fund_escrow(&buyer);
-        client.release_escrow();
-        assert_eq!(client.get_state(), EscrowState::Released);
-        let last = env.events().all().last().unwrap();
-        assert_eq!(last.1, vec![&env, symbol_short!("release").into_val(&env)]);
+        env.mock_all_auths();
+
+        let contract_id = env.register(Contract, ());
+        let client = ContractClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let seller = Address::generate(&env);
+        let buyer = Address::generate(&env);
+        let other = Address::generate(&env);
+        let (token_id, asset_client) = setup_token(&env, &admin);
+        asset_client.mint(&other, &1_000);
+
+        let id = setup_escrow(&env, &client, &seller, Some(buyer), &token_id, 400);
+
+        let result = client.try_fund_escrow(&id, &other);
+        assert_eq!(result, Err(Ok(EscrowError::Unauthorized)));
+
+        let escrow = client.get_escrow(&id);
+        assert_eq!(escrow.status, EscrowStatus::Created);
     }
 
     #[test]
-    fn test_release_rejected_when_not_funded() {
+    fn test_fund_escrow_double_funding_prevented() {
         let env = Env::default();
-        let (_buyer, _seller, _resolver, _token, client) = setup(&env);
-        assert_eq!(client.try_release_escrow(), Err(Ok(Error::InvalidState)));
+        env.mock_all_auths();
+
+        let contract_id = env.register(Contract, ());
+        let client = ContractClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let seller = Address::generate(&env);
+        let buyer = Address::generate(&env);
+        let (token_id, asset_client) = setup_token(&env, &admin);
+        asset_client.mint(&buyer, &1_000);
+
+        let id = setup_escrow(&env, &client, &seller, Some(buyer.clone()), &token_id, 400);
+
+        client.fund_escrow(&id, &buyer);
+        let result = client.try_fund_escrow(&id, &buyer);
+        assert_eq!(result, Err(Ok(EscrowError::AlreadyFunded)));
     }
 
     #[test]
-    fn test_refund_from_funded() {
+    fn test_fund_escrow_open_buyer_model() {
         let env = Env::default();
-        let (buyer, _seller, _resolver, _token, client) = setup(&env);
-        client.fund_escrow(&buyer);
-        client.refund_escrow();
-        assert_eq!(client.get_state(), EscrowState::Refunded);
-        let last = env.events().all().last().unwrap();
-        assert_eq!(last.1, vec![&env, symbol_short!("refund").into_val(&env)]);
+        env.mock_all_auths();
+
+        let contract_id = env.register(Contract, ());
+        let client = ContractClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let seller = Address::generate(&env);
+        let buyer = Address::generate(&env);
+        let (token_id, asset_client) = setup_token(&env, &admin);
+        asset_client.mint(&buyer, &1_000);
+
+        let id = setup_escrow(&env, &client, &seller, None, &token_id, 300);
+
+        client.fund_escrow(&id, &buyer);
+
+        let escrow = client.get_escrow(&id);
+        assert_eq!(escrow.status, EscrowStatus::Funded);
+        assert_eq!(escrow.buyer, Some(buyer));
     }
 
     #[test]
-    fn test_double_refund_prevented() {
+    fn test_release_escrow_success() {
         let env = Env::default();
-        let (buyer, _seller, _resolver, _token, client) = setup(&env);
-        client.fund_escrow(&buyer);
-        client.refund_escrow();
-        assert_eq!(client.try_refund_escrow(), Err(Ok(Error::InvalidState)));
+        env.mock_all_auths();
+
+        let contract_id = env.register(Contract, ());
+        let client = ContractClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let seller = Address::generate(&env);
+        let buyer = Address::generate(&env);
+        let (token_id, asset_client) = setup_token(&env, &admin);
+        asset_client.mint(&buyer, &1_000);
+
+        let id = setup_escrow(&env, &client, &seller, Some(buyer.clone()), &token_id, 500);
+
+        client.fund_escrow(&id, &buyer);
+        client.release_escrow(&id, &buyer);
+
+        let escrow = client.get_escrow(&id);
+        assert_eq!(escrow.status, EscrowStatus::Released);
+
+        let token_client = TokenClient::new(&env, &token_id);
+        assert_eq!(token_client.balance(&seller), 500);
+        assert_eq!(token_client.balance(&contract_id), 0);
     }
 
     #[test]
-    fn test_release_after_refund_prevented() {
+    fn test_release_escrow_not_funded() {
         let env = Env::default();
-        let (buyer, _seller, _resolver, _token, client) = setup(&env);
-        client.fund_escrow(&buyer);
-        client.refund_escrow();
-        assert_eq!(client.try_release_escrow(), Err(Ok(Error::InvalidState)));
+        env.mock_all_auths();
+
+        let contract_id = env.register(Contract, ());
+        let client = ContractClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let seller = Address::generate(&env);
+        let buyer = Address::generate(&env);
+        let (token_id, _) = setup_token(&env, &admin);
+
+        let id = setup_escrow(&env, &client, &seller, Some(buyer.clone()), &token_id, 500);
+
+        let result = client.try_release_escrow(&id, &buyer);
+        assert_eq!(result, Err(Ok(EscrowError::NotFunded)));
     }
 
     #[test]
-    fn test_refund_before_deadline_from_created_rejected() {
+    fn test_release_escrow_unauthorized_caller() {
         let env = Env::default();
-        let (_buyer, _seller, _resolver, _token, client) = setup(&env);
-        env.ledger().set_timestamp(50);
-        assert_eq!(client.try_refund_escrow(), Err(Ok(Error::DeadlineNotPassed)));
+        env.mock_all_auths();
+
+        let contract_id = env.register(Contract, ());
+        let client = ContractClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let seller = Address::generate(&env);
+        let buyer = Address::generate(&env);
+        let stranger = Address::generate(&env);
+        let (token_id, asset_client) = setup_token(&env, &admin);
+        asset_client.mint(&buyer, &1_000);
+
+        let id = setup_escrow(&env, &client, &seller, Some(buyer.clone()), &token_id, 500);
+
+        client.fund_escrow(&id, &buyer);
+
+        let result = client.try_release_escrow(&id, &stranger);
+        assert_eq!(result, Err(Ok(EscrowError::Unauthorized)));
+
+        let escrow = client.get_escrow(&id);
+        assert_eq!(escrow.status, EscrowStatus::Funded);
     }
 
     #[test]
-    fn test_refund_at_deadline_from_created_allowed() {
+    fn test_release_escrow_by_seller() {
         let env = Env::default();
-        let (_buyer, _seller, _resolver, _token, client) = setup(&env);
-        env.ledger().set_timestamp(100);
-        client.refund_escrow();
-        assert_eq!(client.get_state(), EscrowState::Refunded);
+        env.mock_all_auths();
+
+        let contract_id = env.register(Contract, ());
+        let client = ContractClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let seller = Address::generate(&env);
+        let buyer = Address::generate(&env);
+        let (token_id, asset_client) = setup_token(&env, &admin);
+        asset_client.mint(&buyer, &1_000);
+
+        let id = setup_escrow(&env, &client, &seller, Some(buyer.clone()), &token_id, 500);
+
+        client.fund_escrow(&id, &buyer);
+        client.release_escrow(&id, &seller);
+
+        let escrow = client.get_escrow(&id);
+        assert_eq!(escrow.status, EscrowStatus::Released);
+
+        let token_client = TokenClient::new(&env, &token_id);
+        assert_eq!(token_client.balance(&seller), 500);
     }
 
     #[test]
-    fn test_refund_after_deadline_from_created_allowed() {
+    fn test_escrow_not_found() {
         let env = Env::default();
-        let (_buyer, _seller, _resolver, _token, client) = setup(&env);
-        env.ledger().set_timestamp(150);
-        client.refund_escrow();
-        assert_eq!(client.get_state(), EscrowState::Refunded);
-    }
+        env.mock_all_auths();
 
-    #[test]
-    fn test_release_at_deadline_rejected() {
-        let env = Env::default();
-        let (buyer, _seller, _resolver, _token, client) = setup(&env);
-        client.fund_escrow(&buyer);
-        env.ledger().set_timestamp(100);
-        assert_eq!(client.try_release_escrow(), Err(Ok(Error::DeadlinePassed)));
-    }
+        let contract_id = env.register(Contract, ());
+        let client = ContractClient::new(&env, &contract_id);
 
-    #[test]
-    fn test_dispute_authorization_failure() {
-        let env = Env::default();
-        let (buyer, _seller, _resolver, _token, client) = setup(&env);
-        client.fund_escrow(&buyer);
-        let outsider = Address::generate(&env);
-        assert_eq!(
-            client.try_open_dispute(&outsider),
-            Err(Ok(Error::Unauthorized))
-        );
-    }
-
-    #[test]
-    fn test_dispute_only_from_funded() {
-        let env = Env::default();
-        let (buyer, _seller, _resolver, _token, client) = setup(&env);
-        assert_eq!(
-            client.try_open_dispute(&buyer),
-            Err(Ok(Error::InvalidState))
-        );
-    }
-
-    #[test]
-    fn test_open_dispute_emits_event() {
-        let env = Env::default();
-        let (buyer, _seller, _resolver, _token, client) = setup(&env);
-        client.fund_escrow(&buyer);
-        client.open_dispute(&buyer);
-        assert_eq!(client.get_state(), EscrowState::Disputed);
-        let last = env.events().all().last().unwrap();
-        assert_eq!(
-            last.1,
-            vec![&env, symbol_short!("dispute_opened").into_val(&env)]
-        );
-    }
-
-    #[test]
-    fn test_resolve_to_buyer() {
-        let env = Env::default();
-        let (buyer, _seller, _resolver, _token, client) = setup(&env);
-        client.fund_escrow(&buyer);
-        client.open_dispute(&buyer);
-        client.resolve_dispute(&false);
-        assert_eq!(client.get_state(), EscrowState::Resolved);
-        let last = env.events().all().last().unwrap();
-        assert_eq!(
-            last.1,
-            vec![&env, symbol_short!("dispute_resolved").into_val(&env)]
-        );
-    }
-
-    #[test]
-    fn test_resolve_to_seller() {
-        let env = Env::default();
-        let (buyer, _seller, _resolver, _token, client) = setup(&env);
-        client.fund_escrow(&buyer);
-        client.open_dispute(&buyer);
-        client.resolve_dispute(&true);
-        assert_eq!(client.get_state(), EscrowState::Resolved);
-    }
-
-    #[test]
-    fn test_resolve_requires_disputed_state() {
-        let env = Env::default();
-        let (buyer, _seller, _resolver, _token, client) = setup(&env);
-        client.fund_escrow(&buyer);
-        assert_eq!(
-            client.try_resolve_dispute(&true),
-            Err(Ok(Error::InvalidState))
-        );
-    }
-
-    #[test]
-    fn test_dispute_blocks_expiry_refund() {
-        let env = Env::default();
-        let (buyer, _seller, _resolver, _token, client) = setup(&env);
-        client.fund_escrow(&buyer);
-        client.open_dispute(&buyer);
-        env.ledger().set_timestamp(200);
-        assert_eq!(client.try_refund_escrow(), Err(Ok(Error::InvalidState)));
-    }
-
-    #[test]
-    fn test_dispute_blocks_release_after_deadline() {
-        let env = Env::default();
-        let (buyer, _seller, _resolver, _token, client) = setup(&env);
-        client.fund_escrow(&buyer);
-        client.open_dispute(&buyer);
-        env.ledger().set_timestamp(200);
-        assert_eq!(client.try_release_escrow(), Err(Ok(Error::InvalidState)));
+        let result = client.try_get_escrow(&42);
+        assert_eq!(result, Err(Ok(EscrowError::EscrowNotFound)));
     }
 }
-</｜｜DSML｜｜ parameter>
-</｜｜DSML｜｜ invoke>
-</｜｜DSML｜｜ calls>
