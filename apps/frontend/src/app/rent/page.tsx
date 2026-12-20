@@ -370,6 +370,7 @@ export default function EventListingPage() {
               <TicketListingGrid
                 listings={filteredListings}
                 onListingClick={handleListingClick}
+                pageParam="page"
               />
             )}
           </div>
