@@ -16,7 +16,7 @@ import {
 } from "@/components/tw-blocks/handle-errors/handle";
 import { useEscrowContext } from "@/components/tw-blocks/providers/EscrowProvider";
 import { trustlineOptions } from "@/components/tw-blocks/wallet-kit/trustlines";
-import { retryWithBackoff } from "@/lib/retry";
+import { getRetryAfterSeconds, retryWithBackoff } from "@/lib/retry";
 
 export function useInitializeEscrow() {
   const [isSubmitting, setIsSubmitting] = React.useState(false);
@@ -222,9 +222,18 @@ export function useInitializeEscrow() {
           {
             maxAttempts: 3,
             baseDelayMs: 1000,
-            onRetry: (attempt, _error) => {
+            onRetry: (attempt, error, delayMs) => {
               setIsRetrying(true);
               setRetryCount(attempt);
+              const waitSeconds =
+                delayMs !== undefined
+                  ? Math.ceil(delayMs / 1000)
+                  : getRetryAfterSeconds(error);
+              if (waitSeconds) {
+                toast.info(
+                  `Too many requests — retrying in ${waitSeconds} second${waitSeconds === 1 ? "" : "s"}…`
+                );
+              }
             },
           }
         )) as InitializeMultiReleaseEscrowResponse;

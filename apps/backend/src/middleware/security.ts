@@ -26,6 +26,9 @@ export const corsMiddleware = cors({
   allowedHeaders: ["Content-Type", "Authorization", "x-request-id"],
   credentials: true,
   maxAge: 86400, // preflight cache: 24 h
+  // Rate-limited responses carry `Retry-After`; without exposing it here the
+  // browser hides the header from JS, so the frontend cannot honour it (#757).
+  exposedHeaders: ["Retry-After"],
 });
 
 export const helmetMiddleware = helmet();
