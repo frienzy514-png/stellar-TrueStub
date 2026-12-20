@@ -19,6 +19,15 @@
  *   - `process.env.X` is not matched as an `env.X` read, and neither is
  *     `this.env.X` on some unrelated object.
  *
+ * CI (#890): this script has always caught bad reads — on 973744b it exits 1
+ * and lists `env.BODY_SIZE_LIMIT` (index.ts), `env.WEBHOOK_SECRET` (health.ts,
+ * deep-health.service.ts) and `env.TRUSTLESS_WORK_WEBHOOK_SECRET_SECONDARY`
+ * (webhooks.ts). Those reads reached `main` because the workflow was not a
+ * required check and PRs were merged with it red. The workflow therefore has
+ * no `paths` filter (a required check that is skipped never reports), and
+ * `scripts/check-env-schema-usage.test.mjs` pins the detection of those
+ * exact read shapes so a regex change cannot silently stop catching them.
+ *
  * Usage:
  *   node scripts/check-env-schema-usage.mjs            # fail on mismatches
  *   node scripts/check-env-schema-usage.mjs --report   # also print a Markdown
@@ -147,9 +156,13 @@ export function collectEnvUsage(files, root = SRC_PATH) {
   const usages = new Map();
   const directReads = new Map();
 
+  // A line that reads the same key twice (e.g. `env.X && env.X.trim()`) is
+  // reported once, so the output lists each location a single time.
   const record = (map, key, location) => {
     if (!map.has(key)) map.set(key, []);
-    map.get(key).push(location);
+    const locations = map.get(key);
+    if (locations.some(({ file, line }) => file === location.file && line === location.line)) return;
+    locations.push(location);
   };
 
   for (const file of files) {
