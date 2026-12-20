@@ -6,7 +6,8 @@ import { Sentry } from "../lib/sentry";
 import { NotificationService } from "../services/notification.service";
 import { HasuraService } from "../services/hasura.service";
 import { webhookIpAllowlist } from "../middleware/webhookIpAllowlist";
-import { registerOpenApiRoute } from "../lib/openapi";
+import { registerRoute } from "../lib/openapi";
+import { webhookMetrics } from "../lib/metrics";
 
 /**
  * Trustless Work escrow-status webhook — the single authoritative code path
@@ -318,7 +319,7 @@ const escrowStatusIpAllowlist = webhookIpAllowlist(
   "escrow-status"
 );
 
-registerOpenApiRoute({
+registerRoute({
   method: "post",
   path: "/webhooks/escrow-status",
   tags: ["Webhooks"],
@@ -403,6 +404,10 @@ registerOpenApiRoute({
 });
 
 webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Request, res: Response) => {
+  const startedAt = Date.now();
+  const recordLatency = (): void => {
+    webhookMetrics.observeProcessingLatency(Date.now() - startedAt);
+  };
   const requestId = getRequestId(req);
   const activeSecrets = getActiveWebhookSecrets();
   if (activeSecrets.length === 0) {
@@ -431,6 +436,8 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
       requestId,
       reason: "missing_signature_header",
     });
+    webhookMetrics.incInvalid();
+    recordLatency();
     return res.status(401).json({ error: "Missing webhook signature header" });
   }
 
@@ -439,6 +446,8 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
       requestId,
       reason: "missing_raw_body",
     });
+    webhookMetrics.incInvalid();
+    recordLatency();
     return res.status(400).json({ error: "Expected a JSON request body" });
   }
 
@@ -447,6 +456,8 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
       requestId,
       reason: "signature_mismatch",
     });
+    webhookMetrics.incInvalid();
+    recordLatency();
     return res.status(401).json({ error: "Invalid webhook signature" });
   }
 
@@ -482,6 +493,8 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
       deliveryId,
       reason: "missing_contract_or_status",
     });
+    webhookMetrics.incInvalid();
+    recordLatency();
     return res.status(400).json({ error: "Missing contractId or status" });
   }
 
@@ -610,6 +623,8 @@ webhookRouter.post("/escrow-status", escrowStatusIpAllowlist, async (req: Reques
       status,
       normalizedStatus,
     });
+    webhookMetrics.incDuplicate();
+    recordLatency();
     return res.status(200).json({
       success: true,
       duplicate: true,

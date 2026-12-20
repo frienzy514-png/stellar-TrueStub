@@ -134,6 +134,10 @@ export const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((val) => val === "true"),
+
+  // Bearer token Prometheus uses to scrape `GET /metrics` (#880). When unset,
+  // only authenticated admins can read the endpoint. See docs/RUNBOOKS.md.
+  METRICS_TOKEN: z.string().min(16, "METRICS_TOKEN must be at least 16 characters").optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

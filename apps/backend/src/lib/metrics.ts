@@ -219,3 +219,25 @@ export const metrics = {
 export function renderMetrics(): string {
   return registry.render();
 }
+/**
+ * Convenience wrapper around the webhook metrics, used by `routes/webhooks.ts`
+ * (#879). Latency is accepted in milliseconds and recorded in seconds to match
+ * the `webhook_processing_latency_seconds` histogram.
+ */
+export const webhookMetrics = {
+  incAccepted(): void {
+    metrics.webhookAccepted.inc();
+  },
+  incDuplicate(): void {
+    metrics.webhookDuplicate.inc();
+  },
+  incInvalid(): void {
+    metrics.webhookInvalid.inc();
+  },
+  incFailed(): void {
+    metrics.webhookFailed.inc();
+  },
+  observeProcessingLatency(ms: number): void {
+    metrics.webhookProcessingLatency.observe(Math.max(0, ms) / 1000);
+  },
+};

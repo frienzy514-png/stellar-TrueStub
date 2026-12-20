@@ -137,11 +137,7 @@ registerRoute({
   summary: "Anonymize and delete the authenticated user",
   description:
     "Anonymizes the caller's PII in Hasura and deletes their Firebase Auth account.",
-  request: {
-    headers: z.object({
-      authorization: z.string().describe("Bearer <Firebase ID token>"),
-    }),
-  },
+  security: [{ firebaseAuth: [] }],
   responses: {
     200: {
       description: "User anonymized and deleted",
@@ -210,11 +206,10 @@ registerRoute({
   summary: "Create a review for another user",
   description:
     "Creates a review. A user cannot review themselves; self-reviews are rejected with 400.",
-  request: {
-    headers: z.object({
-      authorization: z.string().describe("Bearer <Firebase ID token>"),
-    }),
-    body: { content: { "application/json": { schema: createReviewBodySchema } } },
+  security: [{ firebaseAuth: [] }],
+  requestBody: {
+    required: true,
+    content: { "application/json": { schema: createReviewBodySchema } },
   },
   responses: {
     201: {
