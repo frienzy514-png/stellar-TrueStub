@@ -57,7 +57,7 @@ async function checkHasura(): Promise<DependencyHealth> {
 }
 
 function isWebhookVerificationConfigured(): boolean {
-  return Boolean(env.WEBHOOK_SECRET);
+  return Boolean(env.TRUSTLESS_WORK_WEBHOOK_SECRET);
 }
 
 export async function checkDeepHealth(): Promise<DeepHealthResult> {
