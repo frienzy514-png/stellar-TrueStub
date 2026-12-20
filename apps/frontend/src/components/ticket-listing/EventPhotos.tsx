@@ -24,7 +24,9 @@ const EventPhotos = ({
     "/img/room1.png?height=400&width=600",
   ];
   
-  const images = propImages || defaultImages;
+  const images = (propImages ?? defaultImages).filter(
+    (src) => typeof src === "string" && src.trim().length > 0,
+  );
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -74,7 +76,7 @@ const EventPhotos = ({
             onClick={openFullscreen}
             variant="ghost"
             size="icon"
-            className="absolute bottom-4 right-4 bg-black/50 text-white hover:bg-black/70 focus:outline-none focus:ring-2 focus:ring-white/50 transition-opacity opacity-0 group-hover:opacity-100"
+            className="absolute bottom-4 right-4 bg-black/50 text-white hover:bg-black/70 focus:outline-none focus:ring-2 focus:ring-white/50 transition-opacity opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
             aria-label="View in fullscreen"
           >
             <Maximize2 className="w-5 h-5" />

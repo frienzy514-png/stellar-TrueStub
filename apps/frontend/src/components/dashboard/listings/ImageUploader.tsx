@@ -3,6 +3,11 @@
 import { cn } from '@/lib/utils';
 import { Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ACCEPTED_IMAGE_ACCEPT,
+  IMAGE_REQUIREMENTS_LABEL,
+  validateImageFile,
+} from '@/components/ticket-listing/imageValidation';
 
 interface ImageUploaderProps {
   files: Array<File | null>;
@@ -34,7 +39,7 @@ function ImageSlot({
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept={ACCEPTED_IMAGE_ACCEPT}
         className="hidden"
         onChange={(event) => onSelect(event.target.files?.[0] ?? null)}
       />
@@ -66,6 +71,7 @@ function ImageSlot({
 
 export function ImageUploader({ files, onChange }: ImageUploaderProps) {
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
+  const [slotError, setSlotError] = useState<string | null>(null);
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
   useEffect(() => {
@@ -93,6 +99,20 @@ export function ImageUploader({ files, onChange }: ImageUploaderProps) {
       return;
     }
 
+    // Reject unsupported types and oversized files before any preview URL or
+    // upload payload is created (#759).
+    const validationError = validateImageFile(file);
+    if (validationError) {
+      setSlotError(validationError);
+      const rejectedInput = inputRefs.current[index];
+      if (rejectedInput) {
+        rejectedInput.value = '';
+      }
+      return;
+    }
+
+    setSlotError(null);
+
     const nextFiles = [...normalizedFiles];
     nextFiles[index] = file;
     onChange(nextFiles);
@@ -105,15 +125,17 @@ export function ImageUploader({ files, onChange }: ImageUploaderProps) {
 
   return (
     <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_96px]">
-      <ImageSlot
-        label={SLOT_LABELS[0]}
-        previewUrl={previewUrls[0]}
-        onSelect={(file) => handleFileSelect(0, file)}
-        inputRef={(node) => {
-          inputRefs.current[0] = node;
-        }}
-        large
-      />
+      <div className="sm:col-span-1">
+        <ImageSlot
+          label={SLOT_LABELS[0]}
+          previewUrl={previewUrls[0]}
+          onSelect={(file) => handleFileSelect(0, file)}
+          inputRef={(node) => {
+            inputRefs.current[0] = node;
+          }}
+          large
+        />
+      </div>
 
       <div className="flex flex-col gap-4">
         {SLOT_LABELS.slice(1).map((label, index) => (
@@ -128,6 +150,20 @@ export function ImageUploader({ files, onChange }: ImageUploaderProps) {
           />
         ))}
       </div>
+
+      <p className="text-xs text-muted-foreground sm:col-span-2">
+        {IMAGE_REQUIREMENTS_LABEL}
+      </p>
+
+      {slotError && (
+        <p
+          role="alert"
+          aria-live="assertive"
+          className="text-sm text-red-600 sm:col-span-2"
+        >
+          {slotError}
+        </p>
+      )}
     </div>
   );
 }
