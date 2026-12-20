@@ -17,8 +17,8 @@ export default function ThumbnailNavigation({
   onThumbnailClick,
   className = '',
 }: ThumbnailNavigationProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const activeThumbnailRef = useRef<HTMLButtonElement>(null);
+  const containerRef = useRef(null as HTMLDivElement | null);
+  const activeThumbnailRef = useRef(null as HTMLButtonElement | null);
 
   // Auto-scroll to keep active thumbnail in view
   useEffect(() => {
@@ -60,14 +60,29 @@ export default function ThumbnailNavigation({
                 ? "border-primary scale-105" 
                 : "border-transparent hover:border-gray-300 hover:scale-105"
             )}
-            aria-label={`View image ${index + 1}`}
+            aria-label={`View image ${index + 1} of ${images.length}${index === currentIndex ? ' (current)' : ''}`}
             aria-selected={index === currentIndex}
+            aria-current={index === currentIndex || undefined}
             role="tab"
+            tabIndex={index === currentIndex ? 0 : -1}
+            onKeyDown={(e) => {
+              let next: number | null = null;
+              if (e.key === 'ArrowRight') next = (index + 1) % images.length;
+              else if (e.key === 'ArrowLeft') next = (index - 1 + images.length) % images.length;
+              else if (e.key === 'Home') next = 0;
+              else if (e.key === 'End') next = images.length - 1;
+              if (next !== null) {
+                e.preventDefault();
+                onThumbnailClick(next);
+                const btns = containerRef.current?.querySelectorAll('[role="tab"]') as NodeListOf<HTMLButtonElement>;
+                btns?.[next]?.focus();
+              }
+            }}
             type="button"
           >
             <Image
               src={src}
-              alt={`Thumbnail ${index + 1}`}
+              alt="" aria-hidden="true"
               fill
               className="object-cover"
               sizes="(max-width: 768px) 4rem, 5rem"

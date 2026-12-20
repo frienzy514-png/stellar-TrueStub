@@ -52,19 +52,14 @@ export default function ImageCarousel({
     }
   };
 
-  // Keyboard navigation
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') {
-        goToPrevious();
-      } else if (e.key === 'ArrowRight') {
-        goToNext();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [goToNext, goToPrevious]);
+  // Keyboard navigation is scoped to the carousel region (tabIndex=0 below)
+  // so arrow keys elsewhere on the page are not hijacked (#742).
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); goToPrevious(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); goToNext(); }
+    else if (e.key === 'Home') { e.preventDefault(); onIndexChange(0); }
+    else if (e.key === 'End') { e.preventDefault(); onIndexChange(images.length - 1); }
+  };
 
   // Preload next and previous images
   useEffect(() => {
@@ -88,7 +83,10 @@ export default function ImageCarousel({
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       role="region"
+      aria-roledescription="carousel"
       aria-label="Image carousel"
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
     >
       {/* Loading indicator */}
       {isLoading && (
@@ -96,6 +94,11 @@ export default function ImageCarousel({
           <div className="w-12 h-12 border-4 border-gray-200 border-t-primary rounded-full animate-spin"></div>
         </div>
       )}
+
+      {/* Announce slide changes to assistive tech */}
+      <span className="sr-only" role="status" aria-live="polite">
+        {`Image ${currentIndex + 1} of ${images.length}`}
+      </span>
 
       {/* Main image */}
       <Image
@@ -116,6 +119,7 @@ export default function ImageCarousel({
       {images.length > 1 && (
         <>
           <button
+            type="button"
             onClick={goToPrevious}
             className="absolute left-2 top-1/2 -translate-y-1/2 bg-black/50 text-white p-2 rounded-full hover:bg-black/70 focus:outline-none focus:ring-2 focus:ring-white/50 transition-all"
             aria-label="Previous image"
@@ -123,6 +127,7 @@ export default function ImageCarousel({
             <ChevronLeft className="w-6 h-6" />
           </button>
           <button
+            type="button"
             onClick={goToNext}
             className="absolute right-2 top-1/2 -translate-y-1/2 bg-black/50 text-white p-2 rounded-full hover:bg-black/70 focus:outline-none focus:ring-2 focus:ring-white/50 transition-all"
             aria-label="Next image"
@@ -134,7 +139,7 @@ export default function ImageCarousel({
 
       {/* Image counter */}
       {images.length > 1 && (
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/50 text-white text-sm px-3 py-1 rounded-full">
+        <div aria-hidden="true" className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/50 text-white text-sm px-3 py-1 rounded-full">
           {currentIndex + 1} / {images.length}
         </div>
       )}
