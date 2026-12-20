@@ -118,7 +118,6 @@ interface ListingPageQueryResult {
 
 export const LISTINGS_DEFAULT_LIMIT = 20;
 export const LISTINGS_MAX_LIMIT = 100;
-=======
 
 export interface DisputeRow {
   dispute_id: string;
