@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Drawer, DrawerContent, DrawerTrigger } from "@/components/ui/drawer"
 import { CheckCircle2, Info, Lock, MapPin } from "lucide-react"
 import { formatCurrency } from "@/utils/format"
+import { toast } from "sonner"
 
 export type RoomPaymentInfo = {
   priceLabel: string
@@ -42,11 +43,22 @@ const TicketPaymentDrawer = ({ info }: TicketPaymentDrawerProps) => {
     }
   }, [open])
 
+  const handlePay = () => {
+    setStep("status")
+    toast.success(`Payment started for ${info.propertyTitle}`, {
+      id: `payment-success-${info.propertyTitle}`,
+      description: `Your deposit of ${formatCurrency(info.depositAmount)} is now held in TrueStub escrow. Next: review the deposit status below.`
+    })
+  }
+
   const handleRefundConfirm = () => {
     if (!refundConfirmed) return
     // Only fires the refund-claim request after the user has explicitly
     // confirmed the exact amount/asset/destination shown in the step above.
     setStep("status")
+    toast.success(`Refund claim submitted for ${info.propertyTitle}`, {
+      description: `${formatCurrency(info.refundAmount, info.refundAsset)} will be returned to ${info.refundDestination}.`
+    })
   }
 
   return (
@@ -90,7 +102,7 @@ const TicketPaymentDrawer = ({ info }: TicketPaymentDrawerProps) => {
                   </Card>
 
                   <div className="px-4 py-6 rounded-2xl shadow-[0_-5px_20px_0_#00000012]">
-                    <Button className="w-full bg-blue-600 hover:bg-blue-700" onClick={() => setStep("status")}>Pay</Button>
+                    <Button className="w-full bg-blue-600 hover:bg-blue-700" onClick={handlePay}>Pay</Button>
                   </div>
           </div>
         )}
