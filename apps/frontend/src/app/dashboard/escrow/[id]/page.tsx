@@ -185,7 +185,7 @@ export default async function EscrowDetailPage({
 
 
         <div className="space-y-6">
-          <EscrowOverviewCard />
+          <EscrowOverviewCard contractId={escrow.id} />
           <div className="rounded-3xl border border-gray-200 bg-white p-6 shadow-sm shadow-slate-100/50 dark:border-slate-700 dark:bg-slate-900">
             <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Invoice details</h2>
             <div className="mt-4 grid gap-3">
