@@ -46,23 +46,23 @@ below are their current locations.
 
 | File | Notes |
 | --- | --- |
-| `components/auth/NewPassword.tsx` | Uses Firebase `confirmPasswordReset`; no marker. |
-| `components/profile/UserProfileCard.tsx` | Now `components/dashboard/UserProfileCard.tsx`; no marker. |
-| `components/settings/NotificationPreferences.tsx` | Now `components/dashboard/profile/NotificationPreferences.tsx` (calls `/api/graphql`) and `components/notifications/NotificationPreferences.tsx`; no marker in either. |
-| `stores/favorites.store.ts` | Now `core/store/data/favorites.store.ts`. No marker, but it still seeds from `STUB_EVENTS` mock data. |
-| `app/dashboard/earnings` | No marker. |
-| `app/dashboard/escrow/[id]/receipt` | No marker. |
-| `app/dashboard/listings/[id]/offers` | No marker. |
-| `components/ticket-listing/TicketEscrowWrapper.tsx` | Loads the purchase, listing and seller payout wallet via `fetchTicketPurchaseEscrowContext` and records the created escrow via `recordTicketPurchaseEscrow` (`lib/booking-escrow-api.ts`) (#533). |
-| `components/events/TicketEscrowIntegration.tsx` | Deleted (#533). It was an unused, fully-mocked duplicate of `TicketEscrowWrapper`. |
+| `apps/frontend/src/components/auth/NewPassword.tsx` | Uses Firebase `confirmPasswordReset`; no marker. |
+| `apps/frontend/src/components/dashboard/UserProfileCard.tsx` | No marker. |
+| `apps/frontend/src/components/dashboard/profile/NotificationPreferences.tsx` | Calls `/api/graphql`; no marker. A second copy lives in `apps/frontend/src/components/notifications/NotificationPreferences.tsx` with no marker either. |
+| `apps/frontend/src/core/store/data/favorites.store.ts` | No marker, but it still seeds from `STUB_EVENTS` mock data. |
+| `apps/frontend/src/app/dashboard/earnings` | No marker. |
+| `apps/frontend/src/app/dashboard/escrow/[id]/receipt` | No marker. |
+| `apps/frontend/src/app/dashboard/listings/[id]/offers` | No marker. |
+| `apps/frontend/src/components/ticket-listing/TicketEscrowWrapper.tsx` | Loads the purchase, listing and seller payout wallet via `fetchTicketPurchaseEscrowContext` and records the created escrow via `recordTicketPurchaseEscrow` (`apps/frontend/src/lib/booking-escrow-api.ts`) (#533). |
+| _Removed in #533_ | Deleted unused, fully-mocked duplicate of `TicketEscrowWrapper`. |
 
 ## Notes
 
 - The `TicketEscrow*` duplicates were consolidated (#364, #533). The only
-  remaining component is `components/ticket-listing/TicketEscrowWrapper.tsx`;
+  remaining component is `apps/frontend/src/components/ticket-listing/TicketEscrowWrapper.tsx`;
   `TicketEscrowIntegration` was an unused duplicate of the same flow and has
   been removed.
-- `components/escrow/views/EscrowJustification.tsx` has a
+- `apps/frontend/src/components/escrow/views/EscrowJustification.tsx` has a
   `TODO: wire PDF generation` marker. That is a feature gap, not a GraphQL
   wiring gap, so it isn't listed.
 - If you find a marker that is missing from this table, add it (and file an
