@@ -6,7 +6,7 @@ import { logger } from "./lib/logger";
 import { initSentry, Sentry } from "./lib/sentry";
 import { requestLogger } from "./middleware/requestLogger";
 import { corsMiddleware, helmetMiddleware } from "./middleware/security";
-import { authRateLimiter, writeRateLimiter } from "./middleware/rateLimiter";
+import { analyticsRateLimiter, authRateLimiter, writeRateLimiter } from "./middleware/rateLimiter";
 import { requireAdmin, requireAuth, requireAuthForWrites } from "./middleware/auth";
 import { errorHandler } from "./middleware/errorHandler";
 import { captureRawBody } from "./middleware/rawBody";
@@ -86,7 +86,9 @@ export function createApp(): Express {
   // #630 — `/api/analytics` aggregates every escrow on the platform with no
   // per-user/tenant filter. That is intentional: it is an operator-only view,
   // so admin gating is the access control. See docs/ANALYTICS_ACCESS_MODEL.md.
-  app.use("/api/analytics", requireAdmin, analyticsRouter);
+  // #622 — `writeRateLimiter` skips GETs, so analytics uses its own read
+  // limiter to throttle repeated full-table scans.
+  app.use("/api/analytics", analyticsRateLimiter, requireAdmin, analyticsRouter);
   // #783 — escrow status lookup by contract/engagement ID (auth required)
   app.use("/api/escrow", writeRateLimiter, requireAuth, escrowStatusRouter);
   app.use(errorHandler);
