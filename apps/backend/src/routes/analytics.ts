@@ -91,6 +91,22 @@ interface AssetBreakdownEntry {
 }
 
 const PAGE_SIZE = 500;
+/**
+ * Hard ceiling on active-escrow pagination (#623).
+ *
+ * The active-escrow query has no date bound — it fetches every currently-active
+ * escrow on the platform. Without a page cap, as the platform grows this single
+ * query's cost grows linearly without limit. MAX_ACTIVE_ESCROW_PAGES caps the
+ * total rows fetched to PAGE_SIZE × MAX_ACTIVE_ESCROW_PAGES = 50 000 rows.
+ *
+ * If the platform ever exceeds 50 000 active escrows simultaneously, the
+ * active-escrow TVL/count figures will be truncated (the response will still
+ * be served but `platformHealth.activeEscrowsTruncated` will be `true`).
+ * At that scale the right fix is a database-side aggregate query (#623 follow-up).
+ *
+ * Exported so tests can inspect it.
+ */
+export const MAX_ACTIVE_ESCROW_PAGES = 100; // 100 × 500 = 50 000 rows max
 const BASE_ACTIVE_STATUSES = [
   "pending", "funded", "active", "disputed", "created", "in_progress", "in_review", "held", "reserved"
 ];
@@ -110,8 +126,16 @@ const UNKNOWN_CURRENCY = "UNKNOWN";
  * for anything user-facing. If per-operator scoping is ever needed, add a new
  * scoped endpoint rather than loosening this one — see
  * docs/ANALYTICS_ACCESS_MODEL.md.
+ *
+ * @param where    Hasura boolean expression to filter rows.
+ * @param maxPages Optional upper bound on pages fetched. When set and reached,
+ *                 pagination stops and the returned `truncated` flag is `true`.
+ *                 Callers that need an exact total must handle truncation.
  */
-async function fetchEscrows(where: Record<string, unknown>): Promise<EscrowRow[]> {
+async function fetchEscrows(
+  where: Record<string, unknown>,
+  maxPages?: number,
+): Promise<{ rows: EscrowRow[]; truncated: boolean }> {
   const query = `
     query AnalyticsEscrows(
       $where: escrow_transactions_bool_exp!
@@ -134,17 +158,20 @@ async function fetchEscrows(where: Record<string, unknown>): Promise<EscrowRow[]
   `;
   const rows: EscrowRow[] = [];
 
-  for (let offset = 0; ; offset += PAGE_SIZE) {
+  for (let page = 0; ; page++) {
+    if (maxPages !== undefined && page >= maxPages) {
+      return { rows, truncated: true };
+    }
     const result = await hasuraClient.request<EscrowQueryResult>(query, {
       where,
       limit: PAGE_SIZE,
-      offset,
+      offset: page * PAGE_SIZE,
     });
     rows.push(...(result.escrow_transactions ?? []));
     if (result.escrow_transactions.length < PAGE_SIZE) break;
   }
 
-  return rows;
+  return { rows, truncated: false };
 }
 
 export function currencyOf(row: EscrowRow): string {
@@ -233,9 +260,9 @@ analyticsRouter.get("/", async (req, res) => {
   }
 
   try {
-    const [periodRows, activeRows] = await Promise.all([
+    const [{ rows: periodRows }, { rows: activeRows, truncated: activeEscrowsTruncated }] = await Promise.all([
       fetchEscrows({ created_at: { _gte: start.toISOString(), _lte: end.toISOString() } }),
-      fetchEscrows({ status: { _in: ACTIVE_STATUSES } }),
+      fetchEscrows({ status: { _in: ACTIVE_STATUSES } }, MAX_ACTIVE_ESCROW_PAGES),
     ]);
 
     const buckets = new Map<string, EscrowAnalyticsDay>();
@@ -337,6 +364,10 @@ analyticsRouter.get("/", async (req, res) => {
           ? completedDurationTotal / completedDurationCount
           : 0,
         totalValueLockedUsd: activeRows.reduce((sum, row) => sum + amountOf(row), 0),
+        // #623 — when the active-escrow page cap was hit, the TVL/count figures
+        // below are based on a partial scan. Callers should surface this flag
+        // to the operator so they know the figures are a lower bound.
+        activeEscrowsTruncated,
       },
       hasData: periodRows.length > 0,
     };

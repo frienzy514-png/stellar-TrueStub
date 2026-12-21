@@ -34,7 +34,7 @@ jest.mock("../lib/hasura", () => ({
 
 jest.mock("../lib/firebase-admin", () => ({
   firebaseAuth: {
-    verifyIdToken: () => Promise.reject(new Error("not under test")),
+    verifyIdToken: jest.fn().mockRejectedValue(new Error("not under test")),
   },
 }));
 
@@ -66,6 +66,7 @@ import express from "express";
 import request from "supertest";
 import { analyticsRouter } from "./analytics";
 import { requireAdmin } from "../middleware/auth";
+import { analyticsRateLimiter } from "../middleware/rateLimiter";
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -73,7 +74,7 @@ import { requireAdmin } from "../middleware/auth";
  * Build a focused mini-app that mounts ONLY the analytics route exactly as
  * `createApp()` does in `index.ts`:
  *
- *   app.use("/api/analytics", requireAdmin, analyticsRouter);
+ *   app.use("/api/analytics", analyticsRateLimiter, requireAdmin, analyticsRouter);
  *
  * This is the minimal reproduction of the mount that the issue asks us to
  * verify — and would have FAILED against the broken state where the
@@ -83,8 +84,8 @@ function buildAnalyticsApp() {
   const app = express();
   app.use(express.json());
   // Mirror the exact mount from index.ts line:
-  //   app.use("/api/analytics", requireAdmin, analyticsRouter);
-  app.use("/api/analytics", requireAdmin, analyticsRouter);
+  //   app.use("/api/analytics", analyticsRateLimiter, requireAdmin, analyticsRouter);
+  app.use("/api/analytics", analyticsRateLimiter, requireAdmin, analyticsRouter);
   return app;
 }
 
@@ -132,5 +133,127 @@ describe("analyticsRouter mount (closes #625)", () => {
     // Belt-and-suspenders: confirm the export itself is a function (Express
     // router), so a future rename/deletion of the export would also fail here.
     expect(typeof analyticsRouter).toBe("function");
+  });
+});
+
+// ── Auth-gating tests (#621) ──────────────────────────────────────────────
+
+/**
+ * Structural test: `requireAdmin` is wired into the /api/analytics stack.
+ *
+ * Issue #621: /api/analytics exposed platform-wide financial data to anyone
+ * once mounted. The fix mounts requireAdmin between the rate limiter and the
+ * router. These tests pin that contract:
+ *   - No token → 401 (not 404, not 200)
+ *   - Valid token without admin role → 403 (not 200)
+ *
+ * Both checks verify the guard is present and in the right position.
+ * The 200 path (valid admin token) is covered by analytics.test.ts, which
+ * mocks requireAdmin as a passthrough for aggregation testing.
+ */
+describe("analyticsRouter auth-gating (closes #621)", () => {
+  it("unauthenticated request (no token) returns 401", async () => {
+    const app = buildAnalyticsApp();
+    const res = await request(app).get("/api/analytics");
+    expect(res.status).toBe(401);
+    expect(res.body.error).toBeTruthy();
+  });
+
+  it("valid token without admin role returns 403", async () => {
+    // requireAdmin calls firebaseAuth.verifyIdToken, which we have mocked to
+    // reject. To simulate a non-admin token we override the mock for this test
+    // only: verifyIdToken resolves with a decoded token that has role: "user"
+    // (not "admin"), so requireAdmin should respond with 403.
+    const { firebaseAuth } = require("../lib/firebase-admin");
+    firebaseAuth.verifyIdToken.mockResolvedValueOnce({
+      uid: "user-123",
+      role: "user",
+    });
+
+    const app = buildAnalyticsApp();
+    const res = await request(app)
+      .get("/api/analytics")
+      .set("Authorization", "Bearer valid-but-non-admin-token");
+
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatch(/admin/i);
+  });
+
+  it("requireAdmin is in the /api/analytics Express stack", () => {
+    const app = buildAnalyticsApp();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const stack: Array<{ handle?: unknown; fn?: unknown }> =
+      (app as any).router?.stack ?? [];
+    const fns = stack.map((l) => l.handle ?? l.fn);
+    expect(fns).toContain(requireAdmin);
+  });
+});
+
+// ── Rate-limit tests (#622) ───────────────────────────────────────────────
+
+/**
+ * Functional test: GET /api/analytics is throttled (closes #622).
+ *
+ * `writeRateLimiter` skips GETs, so analytics needs `analyticsRateLimiter`.
+ * This test confirms:
+ *   - analyticsRateLimiter is structurally present in the /api/analytics stack
+ *   - repeated GET requests are throttled with 429 + RATE_LIMIT_EXCEEDED
+ *
+ * The env mock above sets NODE_ENV: "test" so the production analyticsRateLimiter
+ * skips. We build a separate tight-limiter app (max=1) for the functional 429
+ * check, mirroring the pattern in changelog.ratelimit.test.ts.
+ */
+describe("analyticsRouter rate-limiting (closes #622)", () => {
+  it("analyticsRateLimiter is in the /api/analytics Express stack", () => {
+    const app = buildAnalyticsApp();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const stack: Array<{ handle?: unknown; fn?: unknown }> =
+      (app as any).router?.stack ?? [];
+    const fns = stack.map((l) => l.handle ?? l.fn);
+    expect(fns).toContain(analyticsRateLimiter);
+  });
+
+  it("rapid GET requests are throttled with 429 and RATE_LIMIT_EXCEEDED", async () => {
+    // Build a tight mini-app (max=1) with the same 429 response shape as
+    // analyticsRateLimiter, mirroring changelog.ratelimit.test.ts.
+    const { rateLimit } = require("express-rate-limit") as typeof import("express-rate-limit");
+    const tightLimiter = rateLimit({
+      windowMs: 60_000,
+      max: 1,
+      standardHeaders: "draft-7" as const,
+      legacyHeaders: false,
+      handler(_req: express.Request, res: express.Response) {
+        res.status(429).json({
+          error: {
+            code: "RATE_LIMIT_EXCEEDED",
+            message: "Too many requests. Please try again later.",
+          },
+        });
+      },
+      skip: () => false,
+    });
+
+    const tightApp = express();
+    tightApp.use(express.json());
+    // The rate limiter is applied before auth — if the limiter fires, the auth
+    // guard never runs. The stub handler below simulates the analytics route
+    // responding successfully on the first request.
+    tightApp.use("/api/analytics", tightLimiter, (_req: express.Request, res: express.Response) => {
+      res.status(200).json({ ok: true });
+    });
+
+    // First request: within budget.
+    const first = await request(tightApp).get("/api/analytics");
+    expect(first.status).toBe(200);
+
+    // Second request: budget exhausted — must be throttled.
+    const second = await request(tightApp).get("/api/analytics");
+    expect(second.status).toBe(429);
+    expect(second.body).toMatchObject({
+      error: {
+        code: "RATE_LIMIT_EXCEEDED",
+        message: "Too many requests. Please try again later.",
+      },
+    });
   });
 });
