@@ -4,7 +4,8 @@ import * as React from "react"
 import { DateRange } from "react-day-picker"
 import { differenceInDays, isValid } from "date-fns"
 import { X } from "lucide-react"
-import { formatCurrency } from "@/utils/format"
+import { formatCurrency } from "@/lib/utils"
+import { validateQuantity } from "@/lib/booking-validation"
 
 interface TicketPriceCalculatorProps {
   basePrice: number
@@ -12,6 +13,10 @@ interface TicketPriceCalculatorProps {
   guestCount: number
   taxRate?: number
   platformFee?: number
+  /** Maximum number of seats available for the selected dates. */
+  availableSeats?: number
+  /** Called whenever the quantity/price validation state changes. */
+  onValidationChange?: (isValid: boolean) => void
   className?: string
 }
 
@@ -30,8 +35,26 @@ const TicketPriceCalculator: React.FC<TicketPriceCalculatorProps> = ({
   guestCount,
   taxRate = 0.1,
   platformFee = 0.05,
+  availableSeats,
+  onValidationChange,
   className
 }) => {
+  const validationErrors = React.useMemo(() => {
+    const errors = validateQuantity(guestCount, availableSeats)
+
+    if (typeof basePrice !== "number" || !Number.isFinite(basePrice) || basePrice < 0) {
+      errors.push("Price must be a non-negative number.")
+    }
+
+    return errors
+  }, [guestCount, availableSeats, basePrice])
+
+  const isInputValid = validationErrors.length === 0
+
+  React.useEffect(() => {
+    onValidationChange?.(isInputValid)
+  }, [isInputValid, onValidationChange])
+
   const hasValidDateRange = Boolean(
     dateRange?.from &&
       dateRange?.to &&
@@ -68,6 +91,18 @@ const TicketPriceCalculator: React.FC<TicketPriceCalculatorProps> = ({
   }, [basePrice, dateRange, guestCount, taxRate, platformFee, hasValidDateRange])
 
   const priceBreakdown = calculatePrice()
+
+  if (!isInputValid) {
+    return (
+      <div className={className}>
+        <div role="alert" className="space-y-1 text-sm text-red-600">
+          {validationErrors.map((error) => (
+            <p key={error}>{error}</p>
+          ))}
+        </div>
+      </div>
+    )
+  }
 
   if (!hasValidDateRange) {
     return (
