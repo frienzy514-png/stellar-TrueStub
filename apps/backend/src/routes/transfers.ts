@@ -30,7 +30,6 @@ import { ownershipTransferService } from "../services/ownership-transfer.service
 import { changelogService } from "../services/changelog.service";
 import { AppError } from "../middleware/errorHandler";
 import { trackFinancialOperation } from "../lib/financial-operation-monitor";
-import { sendCriticalAlert } from "../services/critical-alert.service";
 import { getRequestId } from "../middleware/requestLogger";
 import { registerRoute } from "../lib/openapi";
 

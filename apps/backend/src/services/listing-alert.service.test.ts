@@ -81,15 +81,15 @@ describe("ListingAlertService", () => {
     });
 
     it("scopes list to the requesting user", () => {
-      expect(service.listWatchlist("u1").map((w) => w.listingId)).toEqual(["L1"]);
-      expect(service.listWatchlist("u2").map((w) => w.listingId)).toEqual(["OTHER"]);
+      expect(service.listWatched("u1").map((w) => w.listingId)).toEqual(["L1"]);
+      expect(service.listWatched("u2").map((w) => w.listingId)).toEqual(["OTHER"]);
     });
 
     it("only lets the owner remove a watch", () => {
       expect(service.unwatch("L1", "u2")).toBe(false);
-      expect(service.listWatchlist("u1")).toHaveLength(1);
+      expect(service.listWatched("u1")).toHaveLength(1);
       expect(service.unwatch("L1", "u1")).toBe(true);
-      expect(service.listWatchlist("u1")).toHaveLength(0);
+      expect(service.listWatched("u1")).toHaveLength(0);
     });
   });
 });

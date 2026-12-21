@@ -54,6 +54,20 @@ jobs:
           check "force pushes blocked" \
             "$(jq -r '.allow_force_pushes.enabled | not' protection.json)"
 
+          # Merge guardrails that must be REQUIRED, not merely run (#887-#890).
+          # Each was bypassed at least once while optional. The names are the
+          # job `name:` values, which GitHub uses as the status check context.
+          REQUIRED_CONTEXTS=(
+            "No unresolved merge-conflict markers (#887)"
+            "Backend boots and serves /health (#888)"
+            "Frontend builds and serves /, /login, /register (#889)"
+            "Every env.X read exists in envSchema (#526)"
+          )
+          for ctx in "${REQUIRED_CONTEXTS[@]}"; do
+            check "required status check: ${ctx}" \
+              "$(jq -r --arg c "$ctx" '([.required_status_checks.contexts[]?] + [.required_status_checks.checks[]?.context]) | index($c) != null' protection.json)"
+          done
+
           {
             echo "### Branch protection on main"
             echo '```json'
