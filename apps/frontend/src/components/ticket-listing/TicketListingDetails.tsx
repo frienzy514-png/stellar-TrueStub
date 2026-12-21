@@ -13,25 +13,27 @@ import {
   PolicyCard
 } from "./cards"
 
+export interface TicketListingPaymentInfo {
+  priceLabel?: string
+  locationTag?: string
+  propertyTitle?: string
+  monthlyAmount?: number
+  occupancyTaxes?: number
+  totalPerMonth?: number
+  depositAmount?: number
+  billingDescription?: string
+  depositStatusText?: string
+  rentalStatusText?: string
+}
+
 export interface TicketListingDetailsInfo {
   eventName: string
-  address: string
-  beds: number
-  baths: number
-  mapImageSrc: string
-  detailsDescription: string
-  payment: {
-    priceLabel: string
-    locationTag: string
-    propertyTitle: string
-    monthlyAmount: number
-    occupancyTaxes: number
-    totalPerMonth: number
-    depositAmount: number
-    billingDescription: string
-    depositStatusText: string
-    rentalStatusText: string
-  }
+  address?: string
+  beds?: number
+  baths?: number
+  mapImageSrc?: string
+  detailsDescription?: string
+  payment?: TicketListingPaymentInfo
 }
 
 interface TicketListingDetailsProps {
@@ -42,10 +44,13 @@ interface TicketListingDetailsProps {
 const TicketListingDetails = ({ info, isLoading = false }: TicketListingDetailsProps) => {
   // If info is provided, use the simple card layout
   if (info) {
-    const formattedMonthlyAmount = formatCurrency(info.payment.monthlyAmount)
-    const formattedOccupancyTaxes = formatCurrency(info.payment.occupancyTaxes)
-    const formattedTotalPerMonth = formatCurrency(info.payment.totalPerMonth)
-    const formattedDepositAmount = formatCurrency(info.payment.depositAmount)
+    // Missing optional fields fall back to neutral placeholders instead of
+    // rendering "undefined" or throwing.
+    const payment = info.payment ?? {}
+    const formattedMonthlyAmount = formatCurrency(payment.monthlyAmount)
+    const formattedOccupancyTaxes = formatCurrency(payment.occupancyTaxes)
+    const formattedTotalPerMonth = formatCurrency(payment.totalPerMonth)
+    const formattedDepositAmount = formatCurrency(payment.depositAmount)
 
     return (
       <Card className="w-full border-none shadow-none">
@@ -62,7 +67,7 @@ const TicketListingDetails = ({ info, isLoading = false }: TicketListingDetailsP
             </div>
 
             {/* Payment Summary */}
-            <div className="grid grid-cols-2 gap-2 text-sm text-gray-600">
+            <div className="grid grid-cols-2 gap-2 text-sm text-gray-600" data-testid="payment-summary">
               <span>Monthly amount</span>
               <span className="text-right font-medium text-gray-900">{formattedMonthlyAmount}</span>
               <span>Occupancy taxes</span>
@@ -78,22 +83,24 @@ const TicketListingDetails = ({ info, isLoading = false }: TicketListingDetailsP
               <div className="flex items-center justify-center w-6 h-6 rounded-full bg-blue-100 text-blue-600">
                 <MapPin className="w-3 h-3" />
               </div>
-              <span className="text-sm text-gray-600">{info.address}</span>
+              <span className="text-sm text-gray-600" data-testid="listing-address">
+                {info.address || "Location to be announced"}
+              </span>
             </div>
 
             {/* Amenities */}
-            <div className="flex space-x-4">
+            <div className="flex space-x-4" data-testid="amenities-summary">
               <div className="flex items-center space-x-2">
                 <div className="flex items-center justify-center w-6 h-6 rounded-full bg-blue-100 text-blue-600">
                   <Bed className="w-3 h-3" />
                 </div>
-                <span className="text-sm text-gray-600">{info.beds} bed</span>
+                <span className="text-sm text-gray-600">{info.beds ?? 0} bed</span>
               </div>
               <div className="flex items-center space-x-2">
                 <div className="flex items-center justify-center w-6 h-6 rounded-full bg-blue-100 text-blue-600">
                   <Bath className="w-3 h-3" />
                 </div>
-                <span className="text-sm text-gray-600">{info.baths} bathroom</span>
+                <span className="text-sm text-gray-600">{info.baths ?? 0} bathroom</span>
               </div>
             </div>
 
@@ -103,19 +110,21 @@ const TicketListingDetails = ({ info, isLoading = false }: TicketListingDetailsP
               <div>
                 <h3 className="font-semibold text-lg mb-2">Event details</h3>
                 <p className="text-sm text-gray-600">
-                  {info.detailsDescription}
+                  {info.detailsDescription || "No additional event details provided."}
                 </p>
               </div>
 
               {/* Map */}
-              <div className="relative h-32 overflow-hidden rounded-md">
-                <Image
-                  src={info.mapImageSrc}
-                  alt="Event location map"
-                  fill
-                  className="object-cover"
-                />
-              </div>
+              {info.mapImageSrc ? (
+                <div className="relative h-32 overflow-hidden rounded-md">
+                  <Image
+                    src={info.mapImageSrc}
+                    alt="Event location map"
+                    fill
+                    className="object-cover"
+                  />
+                </div>
+              ) : null}
             </div>
           </div>
         </CardContent>
@@ -125,19 +134,19 @@ const TicketListingDetails = ({ info, isLoading = false }: TicketListingDetailsP
 
   // Otherwise use the card-based layout
   const handleBookNow = () => {
-    console.log('Booking initiated')
+    // Handled by the purchase flow wrapper.
   }
 
   const handleContactHost = () => {
-    console.log('Contact host clicked')
+    // Handled by the contact-host modal wrapper.
   }
 
   const handleGetDirections = () => {
-    console.log('Get directions clicked')
+    // Handled by the map integration wrapper.
   }
 
   const handleViewOnMap = () => {
-    console.log('View on map clicked')
+    // Handled by the map integration wrapper.
   }
 
   return (
@@ -171,3 +180,4 @@ const TicketListingDetails = ({ info, isLoading = false }: TicketListingDetailsP
 }
 
 export default TicketListingDetails
+export type { TicketListingPaymentInfo }

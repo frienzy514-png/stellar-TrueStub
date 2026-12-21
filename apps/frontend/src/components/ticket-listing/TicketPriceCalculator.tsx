@@ -6,6 +6,11 @@ import { differenceInDays, isValid } from "date-fns"
 import { X } from "lucide-react"
 import { formatCurrency } from "@/lib/utils"
 import { validateQuantity } from "@/lib/booking-validation"
+import {
+  getPurchaseBlockReason,
+  isListingPurchasable,
+  type ListingAvailabilityInput,
+} from "./purchase-guard"
 
 interface TicketPriceCalculatorProps {
   basePrice: number
@@ -18,6 +23,14 @@ interface TicketPriceCalculatorProps {
   /** Called whenever the quantity/price validation state changes. */
   onValidationChange?: (isValid: boolean) => void
   className?: string
+  /** Listing status from the API (e.g. "active", "sold", "expired"). */
+  listingStatus?: string | null
+  /** Event date used to detect listings whose event already happened. */
+  eventDate?: ListingAvailabilityInput["eventDate"]
+  /** Optional listing expiry timestamp. */
+  expiresAt?: ListingAvailabilityInput["expiresAt"]
+  /** Seat/date availability reported by the availability checker. */
+  isAvailable?: boolean
 }
 
 interface PriceBreakdown {
@@ -37,7 +50,11 @@ const TicketPriceCalculator: React.FC<TicketPriceCalculatorProps> = ({
   platformFee = 0.05,
   availableSeats,
   onValidationChange,
-  className
+  className,
+  listingStatus,
+  eventDate,
+  expiresAt,
+  isAvailable = true
 }) => {
   const validationErrors = React.useMemo(() => {
     const errors = validateQuantity(guestCount, availableSeats)
@@ -91,6 +108,34 @@ const TicketPriceCalculator: React.FC<TicketPriceCalculatorProps> = ({
   }, [basePrice, dateRange, guestCount, taxRate, platformFee, hasValidDateRange])
 
   const priceBreakdown = calculatePrice()
+
+  // Guard aligned with backend listing validation: do not show a bookable
+  // price breakdown for expired / sold / unavailable listings.
+  const purchasable = isListingPurchasable({
+    status: listingStatus,
+    eventDate,
+    expiresAt,
+    isAvailable
+  })
+  const blockReason = getPurchaseBlockReason({
+    status: listingStatus,
+    eventDate,
+    expiresAt,
+    isAvailable
+  })
+
+  if (!purchasable) {
+    return (
+      <div className={className}>
+        <p
+          role="note"
+          className="text-center text-muted-foreground py-4 rounded-lg border border-dashed"
+        >
+          {blockReason ?? "This listing is no longer available for purchase."}
+        </p>
+      </div>
+    )
+  }
 
   if (!isInputValid) {
     return (

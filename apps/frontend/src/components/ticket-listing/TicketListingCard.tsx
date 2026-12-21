@@ -14,6 +14,12 @@ import { Users, Calendar } from "lucide-react"
 interface TicketListingCardProps {
   listingId?: string
   basePrice: number
+  /** Listing status from the API (e.g. "active", "sold", "expired"). */
+  listingStatus?: string | null
+  /** Event date used to detect listings whose event already happened. */
+  eventDate?: string | null
+  /** Optional listing expiry timestamp. */
+  expiresAt?: string | null
   onBookingStart?: () => void
   onBookingComplete?: (purchaseId: string) => void
   onBookingError?: (error: string) => void
@@ -24,6 +30,9 @@ interface TicketListingCardProps {
 const TicketListingCard: React.FC<TicketListingCardProps> = ({
   listingId,
   basePrice,
+  listingStatus,
+  eventDate,
+  expiresAt,
   onBookingStart,
   onBookingComplete,
   onBookingError,
@@ -119,6 +128,10 @@ const TicketListingCard: React.FC<TicketListingCardProps> = ({
           basePrice={basePrice}
           dateRange={dateRange}
           guestCount={guestCount}
+          listingStatus={listingStatus}
+          eventDate={eventDate}
+          expiresAt={expiresAt}
+          isAvailable={isAvailable}
           className="border-t pt-4"
         />
 
@@ -126,6 +139,9 @@ const TicketListingCard: React.FC<TicketListingCardProps> = ({
           dateRange={dateRange}
           isAvailable={isAvailable}
           totalPrice={totalPrice}
+          listingStatus={listingStatus}
+          eventDate={eventDate}
+          expiresAt={expiresAt}
           onBookingStart={handleBookingStart}
           onBookingComplete={handleBookingComplete}
           onBookingError={handleBookingError}
