@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import {
   checkPendingNotifications,
   checkMilestoneUpdates,
@@ -13,11 +13,19 @@ type EscrowStatus =
   | "disputed";
 
 export const useEscrowUpdates = (escrowId: string) => {
-  const [status, setStatus] = useState<EscrowStatus>("milestone_approved");
+  const [status, setStatus] = useState<EscrowStatus>("pending");
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
+
+  const retry = useCallback(() => setRetryToken((token) => token + 1), []);
 
   useEffect(() => {
     let active = true;
     if (!escrowId) return;
+
+    setIsLoading(true);
+    setError(null);
 
     const fetchUpdates = async () => {
       try {
@@ -26,6 +34,8 @@ export const useEscrowUpdates = (escrowId: string) => {
         const disputes = await checkDisputeNotifications(escrowId);
 
         if (!active) return;
+
+        setStatus("pending");
 
         if (pending?.length > 0) {
           setStatus("pending_action");
@@ -38,8 +48,16 @@ export const useEscrowUpdates = (escrowId: string) => {
         if (disputes?.length > 0) {
           setStatus("disputed");
         }
-      } catch (error) {
-        console.error("Failed to fetch escrow updates:", error);
+
+        setError(null);
+      } catch (fetchError) {
+        console.error("Failed to fetch escrow updates:", fetchError);
+        if (!active) return;
+        setError("Failed to fetch escrow updates");
+      } finally {
+        if (active) {
+          setIsLoading(false);
+        }
       }
     };
 
@@ -51,7 +69,7 @@ export const useEscrowUpdates = (escrowId: string) => {
       clearInterval(interval);
       active = false;
     };
-  }, [escrowId]);
+  }, [escrowId, retryToken]);
 
-  return { status };
+  return { status, isLoading, error, retry };
 };

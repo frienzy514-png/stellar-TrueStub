@@ -60,6 +60,20 @@ const Layout = ({ children }: { children: ReactNode }) => {
     setIsSidebarOpen(false);
   }, [pathname]);
 
+  // Close the mobile drawer with the Escape key
+  useEffect(() => {
+    if (!isSidebarOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsSidebarOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isSidebarOpen]);
+
   // Show loading state
   if (isLoading) {
     return (
@@ -83,12 +97,17 @@ const Layout = ({ children }: { children: ReactNode }) => {
 
   return (
     <div className="flex h-full bg-gray-100 min-h-screen dark:bg-gray-950">
-      <Header onMenuClick={() => setIsSidebarOpen(true)} />
+      <Header
+        onMenuClick={() => setIsSidebarOpen(true)}
+        isMenuOpen={isSidebarOpen}
+      />
 
       {/* Mobile Backdrop */}
       {isSidebarOpen && (
-        <div
-          className="fixed inset-0 bg-black/50 z-30 md:hidden"
+        <button
+          type="button"
+          aria-label="Close navigation menu"
+          className="fixed inset-0 bg-black/50 z-30 md:hidden cursor-default"
           onClick={() => setIsSidebarOpen(false)}
         />
       )}

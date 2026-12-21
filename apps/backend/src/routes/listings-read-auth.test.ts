@@ -14,7 +14,7 @@ jest.mock('../lib/firebase-admin', () => ({
   firebaseAuth: { verifyIdToken: jest.fn() },
 }));
 
-jest.mock('../openapi/registry', () => ({ registerRoute: jest.fn() }), { virtual: true });
+jest.mock('../lib/openapi', () => ({ registerRoute: jest.fn() }), { virtual: true });
 
 jest.mock('../services/listing-fraud.service', () => ({ assessListingRisk: jest.fn() }));
 jest.mock('../services/listing-alert.service', () => ({

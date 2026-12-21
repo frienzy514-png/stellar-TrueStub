@@ -29,8 +29,6 @@
  *              renders.
  *
  * Also closes: #192 (IP-based rate limiting on /api/auth/* proxy routes)
- *
- * ⚠️  WARNING — do not test; implement only (per task instructions)
  */
 
 import { type NextRequest, NextResponse } from "next/server";

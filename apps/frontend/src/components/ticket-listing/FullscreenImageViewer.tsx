@@ -26,6 +26,31 @@ export default function FullscreenImageViewer({
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const imageRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+
+  const goToPrevious = useCallback(() => {
+    setCurrentIndex((prev) => (prev - 1 + images.length) % images.length);
+    onChangeImage((currentIndex - 1 + images.length) % images.length);
+  }, [currentIndex, images.length, onChangeImage]);
+
+  const goToNext = useCallback(() => {
+    setCurrentIndex((prev) => (prev + 1) % images.length);
+    onChangeImage((currentIndex + 1) % images.length);
+  }, [currentIndex, images.length, onChangeImage]);
+
+  const zoomIn = () => {
+    setScale((prev) => Math.min(prev + 0.5, 3));
+  };
+
+  const zoomOut = () => {
+    setScale((prev) => Math.max(prev - 0.5, 1));
+  };
+
+  const resetZoom = () => {
+    setScale(1);
+    setPosition({ x: 0, y: 0 });
+  };
 
   // Handle keyboard navigation
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
@@ -52,8 +77,37 @@ export default function FullscreenImageViewer({
       case '0':
         resetZoom();
         break;
+      case 'Tab': {
+        const container = containerRef.current;
+        if (!container) break;
+        const focusable = container.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+        );
+        const focusableEls = Array.from(focusable).filter(
+          (el) => !el.hasAttribute('disabled') && el.offsetParent !== null
+        );
+        if (focusableEls.length === 0) {
+          e.preventDefault();
+          break;
+        }
+        const first = focusableEls[0];
+        const last = focusableEls[focusableEls.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (active === first || !container.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (active === last || !container.contains(active)) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+        break;
+      }
     }
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, goToPrevious, goToNext]);
 
   // Close on escape key
   useEffect(() => {
@@ -70,34 +124,28 @@ export default function FullscreenImageViewer({
     };
   }, [isOpen, handleKeyDown]);
 
+  // Manage focus: save trigger on open, restore on close, focus modal on open
+  useEffect(() => {
+    if (isOpen) {
+      previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
+      const container = containerRef.current;
+      if (container) {
+        const focusable = container.querySelector<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+        );
+        (focusable ?? container).focus();
+      }
+    } else if (previouslyFocusedRef.current) {
+      previouslyFocusedRef.current.focus();
+      previouslyFocusedRef.current = null;
+    }
+  }, [isOpen]);
+
   // Reset zoom and position when changing images
   useEffect(() => {
     setScale(1);
     setPosition({ x: 0, y: 0 });
   }, [currentIndex]);
-
-  const goToPrevious = () => {
-    setCurrentIndex((prev) => (prev - 1 + images.length) % images.length);
-    onChangeImage((currentIndex - 1 + images.length) % images.length);
-  };
-
-  const goToNext = () => {
-    setCurrentIndex((prev) => (prev + 1) % images.length);
-    onChangeImage((currentIndex + 1) % images.length);
-  };
-
-  const zoomIn = () => {
-    setScale((prev) => Math.min(prev + 0.5, 3));
-  };
-
-  const zoomOut = () => {
-    setScale((prev) => Math.max(prev - 0.5, 1));
-  };
-
-  const resetZoom = () => {
-    setScale(1);
-    setPosition({ x: 0, y: 0 });
-  };
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (scale <= 1) return;
@@ -126,7 +174,12 @@ export default function FullscreenImageViewer({
 
   return (
     <div 
-      className="fixed inset-0 z-50 bg-black/90 flex flex-col"
+      ref={containerRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Image viewer"
+      tabIndex={-1}
+      className="fixed inset-0 z-50 bg-black/90 flex flex-col focus:outline-none"
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
     >
@@ -257,13 +310,6 @@ export default function FullscreenImageViewer({
                   alt={`""`}
                   width={120}
                   height={80}
-                  className="w-full h-full object-cover"
-                />
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+                  className="w-full h-full obje
+
+/* … truncated 128 chars — edit only what you need near the top … */

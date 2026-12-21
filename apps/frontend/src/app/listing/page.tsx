@@ -219,6 +219,7 @@ export default function RoomPage() {
                 <TicketListingCard
                   listingId="room_001"
                   basePrice={2}
+                  isLoading={isLoading}
                   onBookingStart={handleBookingStart}
                   onBookingComplete={handleBookingComplete}
                   onBookingError={handleBookingError}
