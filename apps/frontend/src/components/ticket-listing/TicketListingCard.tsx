@@ -8,13 +8,19 @@ import { EventDatePicker } from "./EventDatePicker"
 import { TicketPriceCalculator } from "./TicketPriceCalculator"
 import { SeatAvailabilityChecker } from "./SeatAvailabilityChecker"
 import { PurchaseButton } from "./PurchaseButton"
-import { Skeleton } from "@/components/ui/skeleton"
+import { TicketListingCardSkeleton } from "./TicketListingCardSkeleton"
 import { cn } from "@/lib/utils"
 import { Users, Calendar, Ban } from "lucide-react"
 
 interface TicketListingCardProps {
   listingId?: string
   basePrice: number
+  /** Listing status from the API (e.g. "active", "sold", "expired"). */
+  listingStatus?: string | null
+  /** Event date used to detect listings whose event already happened. */
+  eventDate?: string | null
+  /** Optional listing expiry timestamp. */
+  expiresAt?: string | null
   onBookingStart?: () => void
   onBookingComplete?: (purchaseId: string) => void
   onBookingError?: (error: string) => void
@@ -34,6 +40,9 @@ interface TicketListingCardProps {
 const TicketListingCard: React.FC<TicketListingCardProps> = ({
   listingId,
   basePrice,
+  listingStatus,
+  eventDate,
+  expiresAt,
   onBookingStart,
   onBookingComplete,
   onBookingError,
@@ -83,25 +92,7 @@ const TicketListingCard: React.FC<TicketListingCardProps> = ({
   )
 
   if (isLoading) {
-    return (
-      <Card className={cardClassName} aria-busy="true" data-testid="ticket-listing-card-loading">
-        <CardHeader className="pb-4">
-          <Skeleton className="h-6 w-40" />
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="space-y-2">
-            <Skeleton className="h-4 w-32" />
-            <Skeleton className="h-12 w-full rounded-3xl" />
-          </div>
-          <div className="space-y-2">
-            <Skeleton className="h-4 w-20" />
-            <Skeleton className="h-12 w-full rounded-3xl" />
-          </div>
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="mt-6 h-12 w-full rounded-3xl" />
-        </CardContent>
-      </Card>
-    )
+    return <TicketListingCardSkeleton className={className} />
   }
 
   return (
@@ -171,6 +162,10 @@ const TicketListingCard: React.FC<TicketListingCardProps> = ({
           basePrice={basePrice}
           dateRange={dateRange}
           guestCount={guestCount}
+          listingStatus={listingStatus}
+          eventDate={eventDate}
+          expiresAt={expiresAt}
+          isAvailable={isAvailable}
           className="border-t pt-4"
         />
 
@@ -179,6 +174,9 @@ const TicketListingCard: React.FC<TicketListingCardProps> = ({
           isAvailable={isAvailable && !isSoldOut}
           disabled={isSoldOut}
           totalPrice={totalPrice}
+          listingStatus={listingStatus}
+          eventDate={eventDate}
+          expiresAt={expiresAt}
           onBookingStart={handleBookingStart}
           onBookingComplete={handleBookingComplete}
           onBookingError={handleBookingError}

@@ -38,11 +38,13 @@ export function ProfileSettingsSidebar() {
           </p>
           <ul className="space-y-1">
             {group.items.map(({ label, href, icon: Icon }) => {
-              const isActive = pathname === href;
+              const isActive =
+                pathname === href || pathname.startsWith(`${href}/`);
               return (
                 <li key={href}>
                   <Link
                     href={href}
+                    aria-current={isActive ? "page" : undefined}
                     className={cn(
                       "flex items-center gap-2 px-2 py-2 rounded-lg text-sm transition-colors",
                       isActive

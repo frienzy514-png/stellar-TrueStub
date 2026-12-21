@@ -4,7 +4,13 @@ import * as React from "react"
 import { DateRange } from "react-day-picker"
 import { differenceInDays, isValid } from "date-fns"
 import { X } from "lucide-react"
-import { formatCurrency } from "@/utils/format"
+import { formatCurrency } from "@/lib/utils"
+import { validateQuantity } from "@/lib/booking-validation"
+import {
+  getPurchaseBlockReason,
+  isListingPurchasable,
+  type ListingAvailabilityInput,
+} from "./purchase-guard"
 
 interface TicketPriceCalculatorProps {
   basePrice: number
@@ -12,7 +18,19 @@ interface TicketPriceCalculatorProps {
   guestCount: number
   taxRate?: number
   platformFee?: number
+  /** Maximum number of seats available for the selected dates. */
+  availableSeats?: number
+  /** Called whenever the quantity/price validation state changes. */
+  onValidationChange?: (isValid: boolean) => void
   className?: string
+  /** Listing status from the API (e.g. "active", "sold", "expired"). */
+  listingStatus?: string | null
+  /** Event date used to detect listings whose event already happened. */
+  eventDate?: ListingAvailabilityInput["eventDate"]
+  /** Optional listing expiry timestamp. */
+  expiresAt?: ListingAvailabilityInput["expiresAt"]
+  /** Seat/date availability reported by the availability checker. */
+  isAvailable?: boolean
 }
 
 interface PriceBreakdown {
@@ -30,8 +48,30 @@ const TicketPriceCalculator: React.FC<TicketPriceCalculatorProps> = ({
   guestCount,
   taxRate = 0.1,
   platformFee = 0.05,
-  className
+  availableSeats,
+  onValidationChange,
+  className,
+  listingStatus,
+  eventDate,
+  expiresAt,
+  isAvailable = true
 }) => {
+  const validationErrors = React.useMemo(() => {
+    const errors = validateQuantity(guestCount, availableSeats)
+
+    if (typeof basePrice !== "number" || !Number.isFinite(basePrice) || basePrice < 0) {
+      errors.push("Price must be a non-negative number.")
+    }
+
+    return errors
+  }, [guestCount, availableSeats, basePrice])
+
+  const isInputValid = validationErrors.length === 0
+
+  React.useEffect(() => {
+    onValidationChange?.(isInputValid)
+  }, [isInputValid, onValidationChange])
+
   const hasValidDateRange = Boolean(
     dateRange?.from &&
       dateRange?.to &&
@@ -68,6 +108,46 @@ const TicketPriceCalculator: React.FC<TicketPriceCalculatorProps> = ({
   }, [basePrice, dateRange, guestCount, taxRate, platformFee, hasValidDateRange])
 
   const priceBreakdown = calculatePrice()
+
+  // Guard aligned with backend listing validation: do not show a bookable
+  // price breakdown for expired / sold / unavailable listings.
+  const purchasable = isListingPurchasable({
+    status: listingStatus,
+    eventDate,
+    expiresAt,
+    isAvailable
+  })
+  const blockReason = getPurchaseBlockReason({
+    status: listingStatus,
+    eventDate,
+    expiresAt,
+    isAvailable
+  })
+
+  if (!purchasable) {
+    return (
+      <div className={className}>
+        <p
+          role="note"
+          className="text-center text-muted-foreground py-4 rounded-lg border border-dashed"
+        >
+          {blockReason ?? "This listing is no longer available for purchase."}
+        </p>
+      </div>
+    )
+  }
+
+  if (!isInputValid) {
+    return (
+      <div className={className}>
+        <div role="alert" className="space-y-1 text-sm text-red-600">
+          {validationErrors.map((error) => (
+            <p key={error}>{error}</p>
+          ))}
+        </div>
+      </div>
+    )
+  }
 
   if (!hasValidDateRange) {
     return (

@@ -1,0 +1,115 @@
+name: Backend Boot Smoke Test
+
+# Starts the real backend entrypoint and checks it serves traffic
+# (closes #888).
+#
+# Unit tests mock most modules, so a logger import cycle, a missing module, a
+# re-export used as a local binding or a stray conflict marker can all leave
+# `main` with a backend that cannot start while every test is green. This job
+# runs `tsx src/index.ts` exactly as `yarn dev` does, with a dummy-but-valid
+# environment and no database or Hasura, and fails unless the server:
+#
+#   1. logs `TrueStub backend listening`;
+#   2. answers `GET /health` with 200 three times in a row — the third request
+#      catches crashes in response-finish hooks (e.g. pino-http) that only
+#      surface after earlier responses complete;
+#   3. is still running after those requests;
+#   4. rejects an authenticated route without a token with 401.
+#
+# It has no `paths` filter so it can be a REQUIRED status check on `main`
+# (see docs/branch-protection.md): a required check skipped by a path filter
+# never reports and blocks the PR.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend-boot:
+    name: Backend boots and serves /health (#888)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: yarn
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Start backend with tsx and probe it
+        working-directory: apps/backend
+        env:
+          NODE_ENV: test
+          PORT: "4200"
+          LOG_LEVEL: info
+          # Placeholder Firebase Admin values: they pass envSchema validation,
+          # and NODE_ENV=test skips the live credential probe. No DATABASE_URL
+          # and no HASURA_* so the DB and Hasura startup checks are skipped.
+          FIREBASE_ADMIN_PROJECT_ID: ci-boot-smoke
+          FIREBASE_ADMIN_CLIENT_EMAIL: ci-boot-smoke@ci-boot-smoke.iam.gserviceaccount.com
+          FIREBASE_ADMIN_PRIVATE_KEY: ci-boot-smoke-placeholder
+        run: |
+          set -uo pipefail
+          LOG="$RUNNER_TEMP/backend-boot.log"
+          BASE="http://127.0.0.1:${PORT}"
+
+          yarn tsx src/index.ts > "$LOG" 2>&1 &
+          server_pid=$!
+
+          fail() {
+            echo "::error::$1"
+            echo "----- backend output -----"
+            cat "$LOG"
+            kill "$server_pid" 2>/dev/null || true
+            exit 1
+          }
+
+          # 1. Wait for the listening log line (up to 90s; tsx compiles on boot).
+          listening=false
+          for _ in $(seq 90); do
+            if grep -q "TrueStub backend listening" "$LOG"; then
+              listening=true
+              break
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              fail "Backend exited during startup before logging 'TrueStub backend listening'."
+            fi
+            sleep 1
+          done
+          [ "$listening" = "true" ] || fail "Backend did not log 'TrueStub backend listening' within 90s."
+          echo "Backend is listening on ${BASE}"
+
+          # 2. /health must return 200 three times in a row.
+          for attempt in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "${BASE}/health" || echo "000")
+            [ "$code" = "200" ] || fail "GET /health attempt ${attempt} returned ${code}, expected 200."
+            echo "GET /health attempt ${attempt}: ${code}"
+            sleep 1
+          done
+
+          # 3. The process must survive those requests.
+          kill -0 "$server_pid" 2>/dev/null || fail "Backend crashed after serving /health."
+
+          # 4. An authenticated route without a token must return 401.
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 -X POST \
+            -H "Content-Type: application/json" -d '{}' "${BASE}/api/refunds/claim" || echo "000")
+          [ "$code" = "401" ] || fail "POST /api/refunds/claim without a token returned ${code}, expected 401."
+          echo "POST /api/refunds/claim without a token: ${code}"
+
+          kill -0 "$server_pid" 2>/dev/null || fail "Backend crashed after the authenticated-route probe."
+
+          kill "$server_pid" 2>/dev/null || true
+          echo "OK: backend booted, served /health 3x and enforced auth."

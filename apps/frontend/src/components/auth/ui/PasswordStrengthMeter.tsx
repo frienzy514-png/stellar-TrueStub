@@ -39,7 +39,13 @@ export function PasswordStrengthMeter({ password }: PasswordStrengthMeterProps) 
       : null;
 
   return (
-    <div className="mt-2 space-y-1" aria-label="Password strength indicator">
+    <div
+      id="password-strength"
+      className="mt-2 space-y-1"
+      role="status"
+      aria-live="polite"
+      aria-label="Password strength indicator"
+    >
       {/* 4 segment bar */}
       <div className="flex gap-1">
         {[1, 2, 3, 4].map((segment) => (

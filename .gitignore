@@ -2,6 +2,10 @@
 # Workspace-specific ignores (Next.js build output, codegen, coverage, etc.)
 # live in apps/frontend/.gitignore.
 
+# test snapshots
+**/__snapshots__/
+*.snap
+
 # dependencies (covers root + nested workspace node_modules)
 node_modules
 /.pnp

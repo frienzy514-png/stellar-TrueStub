@@ -10,11 +10,21 @@ import {
   initializedReservationEscrow,
   fundReservationEscrow,
 } from "@/services/escrow.service";
+import {
+  getPurchaseBlockReason,
+  type ListingAvailabilityInput,
+} from "./purchase-guard";
 
 interface PurchaseButtonProps {
   dateRange?: DateRange;
   isAvailable: boolean;
   totalPrice: number;
+  /** Listing status from the API (e.g. "active", "sold", "expired"). */
+  listingStatus?: string | null;
+  /** Event date used to detect listings whose event already happened. */
+  eventDate?: ListingAvailabilityInput["eventDate"];
+  /** Optional listing expiry timestamp. */
+  expiresAt?: ListingAvailabilityInput["expiresAt"];
   onBookingStart?: () => void;
   onBookingComplete?: (purchaseId: string) => void;
   onBookingError?: (error: string) => void;
@@ -27,6 +37,9 @@ const PurchaseButton: React.FC<PurchaseButtonProps> = ({
   dateRange,
   isAvailable,
   totalPrice,
+  listingStatus,
+  eventDate,
+  expiresAt,
   onBookingStart,
   onBookingComplete,
   onBookingError,
@@ -43,15 +56,29 @@ const PurchaseButton: React.FC<PurchaseButtonProps> = ({
     return Boolean(address && address.trim().length > 0);
   }, [address]);
 
+  // Client-side guard aligned with backend listing validation: expired or
+  // otherwise unavailable listings must never start checkout.
+  const blockReason = React.useMemo(
+    () =>
+      getPurchaseBlockReason({
+        status: listingStatus,
+        eventDate,
+        expiresAt,
+        isAvailable,
+      }),
+    [listingStatus, eventDate, expiresAt, isAvailable]
+  );
+
   const canBook = React.useMemo(() => {
     return (
       dateRange?.from &&
       dateRange?.to &&
       isAvailable &&
       totalPrice > 0 &&
-      !disabled
+      !disabled &&
+      !blockReason
     );
-  }, [dateRange, isAvailable, totalPrice, disabled]);
+  }, [dateRange, isAvailable, totalPrice, disabled, blockReason]);
 
   React.useEffect(() => {
     return () => {
@@ -62,6 +89,10 @@ const PurchaseButton: React.FC<PurchaseButtonProps> = ({
 
   const handleBooking = async () => {
     if (!canBook) return;
+    if (blockReason) {
+      onBookingError?.(blockReason);
+      return;
+    }
 
     try {
       setIsBooking(true);
@@ -114,7 +145,6 @@ const PurchaseButton: React.FC<PurchaseButtonProps> = ({
       if (!escrowResult?.data?.contractId) {
         throw new Error("Failed to create escrow contract");
       }
-      console.log("Escrow result:", {escrowResult});
       await fundReservationEscrow({
         contractId: escrowResult.data.contractId,
         amount: totalPrice,
@@ -160,6 +190,7 @@ const PurchaseButton: React.FC<PurchaseButtonProps> = ({
         ? `Retrying... (${retryCount}/${maxRetries})`
         : "Processing...";
     }
+    if (blockReason) return "Unavailable";
     if (!isConnected) return "Connect Wallet to Book";
     if (!dateRange?.from || !dateRange?.to) return "Select Dates";
     if (!isAvailable) return "Not Available";
@@ -173,17 +204,28 @@ const PurchaseButton: React.FC<PurchaseButtonProps> = ({
   };
 
   return (
-    <Button
-      onClick={handleBooking}
-      disabled={!canBook || isBooking}
-      size="lg"
-      className={`w-full cursor-pointer rounded-3xl h-12 ${className}`}
-      aria-label={getButtonText()}
-      aria-disabled={!canBook || isBooking}
-    >
-      {getButtonIcon()}
-      {getButtonText()}
-    </Button>
+    <div className="space-y-2">
+      <Button
+        onClick={handleBooking}
+        disabled={!canBook || isBooking}
+        size="lg"
+        className={`w-full cursor-pointer rounded-3xl h-12 ${className}`}
+        aria-label={getButtonText()}
+        aria-disabled={!canBook || isBooking}
+      >
+        {getButtonIcon()}
+        {getButtonText()}
+      </Button>
+      {blockReason && (
+        <p
+          role="note"
+          aria-live="polite"
+          className="text-sm text-center text-muted-foreground"
+        >
+          {blockReason}
+        </p>
+      )}
+    </div>
   );
 };
 

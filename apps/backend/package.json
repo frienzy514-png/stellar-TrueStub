@@ -43,7 +43,7 @@
   "devDependencies": {
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.6",
-    "@types/jest": "^29.5.14",
+    "@types/jest": "^30.0.0",
     "@types/node": "26.6.12",
     "@types/pg": "^8.11.11",
     "@types/supertest": "^7.2.1",
@@ -52,8 +52,8 @@
     "jest": "^30.5.2",
     "prettier": "^3.5.3",
     "supertest": "^7.0.0",
-    "ts-jest": "^29.3.2",
+    "ts-jest": "^29.4.15",
     "tsx": "^4.19.2",
-    "typescript": "7.0.2"
+    "typescript": "5.8.2"
   }
 }

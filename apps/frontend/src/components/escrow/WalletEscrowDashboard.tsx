@@ -19,6 +19,8 @@
  */
 
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import Link from 'next/link';
 import { EscrowCard } from './EscrowCard';
 import { useEscrowsBySignerQuery } from '@/components/tw-blocks/tanstack/useEscrowsBySignerQuery';
 import { useWalletContext } from '@/components/tw-blocks/wallet-kit/WalletProvider';
@@ -73,8 +75,18 @@ export function WalletEscrowDashboard({
   onEscrowClick,
   className = '',
 }: WalletEscrowDashboardProps) {
-  // Get wallet address from connected wallet or prop
-  const { walletAddress: connectedAddress } = (useWalletContext?.() ?? {}) as { walletAddress?: string | null };
+  // Get wallet address from connected wallet or prop.
+  // The wallet context hook throws when rendered outside the provider, so
+  // guard the call to keep the dashboard (and the console) clean when the
+  // wallet is disconnected or the provider is missing.
+  let connectedAddress: string | null = null;
+  try {
+    const context = useWalletContext?.() as { walletAddress?: string | null } | undefined;
+    connectedAddress = context?.walletAddress ?? null;
+  } catch {
+    connectedAddress = null;
+  }
+  const { t } = useTranslation();
   const address = walletAddress || connectedAddress;
 
   // Fetch all escrows for the current signer
@@ -113,6 +125,34 @@ export function WalletEscrowDashboard({
     };
   }, [myEscrows, address]);
 
+  const isEmptyState = !isLoading && !error && myEscrows.length === 0;
+
+  // Full-dashboard loading state: show skeleton stat cards and role card
+  // placeholders instead of flashing empty "0 escrow" states.
+  if (isLoading) {
+    return (
+      <div className={`space-y-6 ${className}`} aria-busy="true" role="status">
+        <span className="sr-only">Loading your escrow dashboard…</span>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[0, 1, 2, 3].map((index) => (
+            <div
+              key={index}
+              className="h-24 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 animate-pulse"
+            />
+          ))}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {[0, 1, 2].map((index) => (
+            <div
+              key={index}
+              className="h-48 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 animate-pulse"
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   // Handle wallet not connected
   if (!address) {
     return (
@@ -134,13 +174,13 @@ export function WalletEscrowDashboard({
             </svg>
           </div>
           <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">
-            Wallet Not Connected
+            {t("escrow.walletNotConnectedTitle")}
           </h3>
           <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-            Please connect your wallet to view your escrow dashboard
+            {t("escrow.walletNotConnectedDescription")}
           </p>
           <button className="px-4 py-2 bg-primary dark:bg-primary/80 text-white rounded-md hover:bg-primary/90 dark:hover:bg-primary/70 transition-colors">
-            Connect Wallet
+            {t("escrow.connectWallet")}
           </button>
         </div>
       </div>
@@ -153,10 +193,10 @@ export function WalletEscrowDashboard({
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-            Escrow Dashboard
+            {t("escrow.dashboardTitle")}
           </h1>
           <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-            Monitor and manage your escrows across all roles
+            {t("escrow.dashboardSubtitle")}
           </p>
         </div>
         <button
@@ -177,43 +217,81 @@ export function WalletEscrowDashboard({
               d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
             />
           </svg>
-          Refresh
+          {t("escrow.refresh")}
         </button>
       </div>
 
       {/* Summary Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <StatCard
-          title="Total Escrows"
+          title={t("escrow.totalEscrows")}
           value={myEscrows.length}
           icon="clipboard"
           color="blue"
         />
         <StatCard
-          title="As Approver"
+          title={t("escrow.asApprover")}
           value={escrowsByRole.approver.length}
           icon="user"
           color="green"
         />
         <StatCard
-          title="As Marker"
+          title={t("escrow.asMarker")}
           value={escrowsByRole.marker.length}
           icon="building"
           color="blue"
         />
         <StatCard
-          title="As Releaser"
+          title={t("escrow.asReleaser")}
           value={escrowsByRole.releaser.length}
           icon="shield"
           color="purple"
         />
       </div>
 
+      {/* Empty state with guidance/CTA */}
+      {isEmptyState && (
+        <div className="p-8 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 text-center">
+          <div className="mb-4 text-gray-400 dark:text-gray-500" aria-hidden="true">
+            <svg className="w-16 h-16 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={1.5}
+                d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"
+              />
+            </svg>
+          </div>
+          <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">
+            No escrows yet
+          </h3>
+          <p className="text-sm text-gray-600 dark:text-gray-400 mb-6 max-w-md mx-auto">
+            Escrows appear here as soon as you book an event as a buyer, sell a
+            ticket, or manage a release. Browse available events to get started.
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <Link
+              href="/dashboard/events"
+              className="px-4 py-2 bg-primary dark:bg-primary/80 text-white rounded-md hover:bg-primary/90 dark:hover:bg-primary/70 transition-colors"
+            >
+              Browse events
+            </Link>
+            <Link
+              href="/dashboard/listings"
+              className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+            >
+              Create a listing
+            </Link>
+          </div>
+        </div>
+      )}
+
       {/* Main Grid - Escrow Cards by Role */}
+      {!isEmptyState && (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <ErrorBoundaryWithCache fallback={<SimpleErrorFallback label="Approver Escrows" />}>
+        <ErrorBoundaryWithCache fallback={<SimpleErrorFallback label={t("escrow.approverEscrowsLabel")} />}>
           <EscrowCard
-            title="As Buyer (Approver)"
+            title={t("escrow.asBuyerApprover")}
             escrows={escrowsByRole.approver}
             role="approver"
             signer={address}
@@ -223,9 +301,9 @@ export function WalletEscrowDashboard({
           />
         </ErrorBoundaryWithCache>
 
-        <ErrorBoundaryWithCache fallback={<SimpleErrorFallback label="Marker Escrows" />}>
+        <ErrorBoundaryWithCache fallback={<SimpleErrorFallback label={t("escrow.markerEscrowsLabel")} />}>
           <EscrowCard
-            title="As Seller (Marker)"
+            title={t("escrow.asSellerMarker")}
             escrows={escrowsByRole.marker}
             role="marker"
             signer={address}
@@ -235,9 +313,9 @@ export function WalletEscrowDashboard({
           />
         </ErrorBoundaryWithCache>
 
-        <ErrorBoundaryWithCache fallback={<SimpleErrorFallback label="Platform Managed Escrows" />}>
+        <ErrorBoundaryWithCache fallback={<SimpleErrorFallback label={t("escrow.platformEscrowsLabel")} />}>
           <EscrowCard
-            title="Platform Managed"
+            title={t("escrow.platformManaged")}
             escrows={escrowsByRole.releaser}
             role="releaser"
             signer={address}
@@ -247,6 +325,7 @@ export function WalletEscrowDashboard({
           />
         </ErrorBoundaryWithCache>
       </div>
+      )}
 
       {/* Error Display */}
       {error && (
@@ -267,16 +346,16 @@ export function WalletEscrowDashboard({
             </svg>
             <div className="flex-1">
               <h4 className="text-sm font-semibold text-red-800 dark:text-red-200 mb-1">
-                Error Loading Escrows
+                {t("escrow.errorLoadingTitle")}
               </h4>
               <p className="text-sm text-red-700 dark:text-red-300">
-                {error.message || 'An unexpected error occurred'}
+                {error.message || t("escrow.unexpectedError")}
               </p>
               <button
                 onClick={() => refetch()}
                 className="mt-2 text-sm font-medium text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300"
               >
-                Try again →
+                {t("escrow.tryAgain")}
               </button>
             </div>
           </div>
@@ -300,8 +379,9 @@ export function WalletEscrowDashboard({
             />
           </svg>
           <span>
-            Status updates automatically every 30 seconds. Connected wallet: {address.substring(0, 8)}
-            ...{address.substring(address.length - 6)}
+            {t("escrow.statusFooter", {
+              address: `${address.substring(0, 8)}...${address.substring(address.length - 6)}`,
+            })}
           </span>
         </div>
       </div>

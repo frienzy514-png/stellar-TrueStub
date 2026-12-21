@@ -1,6 +1,7 @@
 "use client";
 
-import { Briefcase, Search } from "lucide-react";
+import { ArrowUpDown, Briefcase, Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,6 +13,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+/** Sort options for the listings table (#754). */
+export type ListingSortOption =
+  | "newest"
+  | "oldest"
+  | "price-asc"
+  | "price-desc";
 export type PriceRangeFilter = "all" | "under_3000" | "3000_5000" | "over_5000";
 export type StatusTableFilter = "all" | "available" | "unavailable";
 
@@ -24,6 +31,10 @@ interface ListingTableFiltersProps {
   onPriceRangeChange: (value: PriceRangeFilter) => void;
   statusFilter: StatusTableFilter;
   onStatusFilterChange: (value: StatusTableFilter) => void;
+  sortOption: ListingSortOption;
+  onSortChange: (value: ListingSortOption) => void;
+  /** Called when the user clears every active filter/sort control. */
+  onReset: () => void;
 }
 
 export function ListingTableFilters({
@@ -35,7 +46,17 @@ export function ListingTableFilters({
   onPriceRangeChange,
   statusFilter,
   onStatusFilterChange,
+  sortOption,
+  onSortChange,
+  onReset,
 }: ListingTableFiltersProps) {
+  const hasActiveControls =
+    Boolean(searchQuery.trim()) ||
+    promotedOnly ||
+    priceRange !== "all" ||
+    statusFilter !== "all" ||
+    sortOption !== "newest";
+
   return (
     <div className="flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-end">
       <div className="relative min-w-[200px] flex-1">
@@ -92,6 +113,31 @@ export function ListingTableFilters({
             </SelectContent>
           </Select>
         </div>
+
+        <div className="flex min-w-[160px] items-center gap-2">
+          <ArrowUpDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+          <Select value={sortOption} onValueChange={(v) => onSortChange(v as ListingSortOption)}>
+            <SelectTrigger className="w-[180px]" aria-label="Sort listings">
+              <SelectValue placeholder="Sort by" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="newest">Newest first</SelectItem>
+              <SelectItem value="oldest">Oldest first</SelectItem>
+              <SelectItem value="price-asc">Price: low to high</SelectItem>
+              <SelectItem value="price-desc">Price: high to low</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onReset}
+          disabled={!hasActiveControls}
+        >
+          Clear filters
+        </Button>
       </div>
     </div>
   );

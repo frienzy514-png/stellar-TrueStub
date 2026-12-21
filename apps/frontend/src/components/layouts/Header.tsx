@@ -12,9 +12,10 @@ import { ConnectionStatus } from "@/components/notifications/ConnectionStatus";
 
 interface HeaderProps {
   onMenuClick?: () => void;
+  isMenuOpen?: boolean;
 }
 
-export const Header = ({ onMenuClick }: HeaderProps) => {
+export const Header = ({ onMenuClick, isMenuOpen = false }: HeaderProps) => {
   const { t } = useTranslation();
   return (
     <>
@@ -27,9 +28,13 @@ export const Header = ({ onMenuClick }: HeaderProps) => {
                 size="icon"
                 className="md:hidden"
                 onClick={onMenuClick}
+                aria-expanded={isMenuOpen}
+                aria-controls="mobile-dashboard-navigation"
               >
                 <Menu className="h-6 w-6" />
-                <span className="sr-only">{t("header.toggleMenu")}</span>
+                <span className="sr-only">
+                  {isMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+                </span>
               </Button>
 
               <Link href="/" className="flex min-w-0 shrink-0 items-center gap-2">

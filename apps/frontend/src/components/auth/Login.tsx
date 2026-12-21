@@ -257,6 +257,8 @@ export default function LoginPage() {
                 <Input
                   id="mfa-code"
                   inputMode={useRecoveryCode ? "text" : "numeric"}
+                  aria-invalid={mfaError ? true : undefined}
+                  aria-describedby={mfaError ? "mfa-error" : undefined}
                   autoComplete="one-time-code"
                   placeholder={
                     useRecoveryCode ? "xxxxx-xxxxx" : t("auth.twoFactor.codePlaceholder")
@@ -276,7 +278,14 @@ export default function LoginPage() {
               </div>
 
               {mfaError && (
-                <p className="text-center text-sm text-red-600">{mfaError}</p>
+                <p
+                  id="mfa-error"
+                  role="alert"
+                  aria-live="assertive"
+                  className="text-center text-sm text-red-600"
+                >
+                  {mfaError}
+                </p>
               )}
 
               <Button
@@ -311,6 +320,9 @@ export default function LoginPage() {
                   <Input
                     id="email"
                     type="email"
+                    autoComplete="email"
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? "login-error" : undefined}
                     placeholder={t("auth.emailPlaceholder")}
                     required
                     value={email}
@@ -322,6 +334,9 @@ export default function LoginPage() {
                   <Input
                     id="password"
                     type="password"
+                    autoComplete="current-password"
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? "login-error" : undefined}
                     placeholder={t("auth.passwordPlaceholder")}
                     required
                     value={password}
@@ -331,8 +346,9 @@ export default function LoginPage() {
 
                 <div className="flex items-center justify-between">
                   <div className="flex items-center space-x-2">
-                    <Checkbox id="remember" />
+                    <Checkbox id="remember" aria-labelledby="remember-label" />
                     <label
+                      id="remember-label"
                       htmlFor="remember"
                       className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
                     >
@@ -356,7 +372,14 @@ export default function LoginPage() {
                 </Button>
 
                 {error && (
-                  <p className="text-center text-sm text-red-600">{error}</p>
+                  <p
+                    id="login-error"
+                    role="alert"
+                    aria-live="assertive"
+                    className="text-center text-sm text-red-600"
+                  >
+                    {error}
+                  </p>
                 )}
               </form>
 
@@ -372,7 +395,7 @@ export default function LoginPage() {
               </div>
 
               <div className="space-y-3">
-                <Button variant="outline" className="w-full">
+                <Button type="button" variant="outline" className="w-full">
                   <svg className="mr-2 h-4 w-4" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                     <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
                     <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />

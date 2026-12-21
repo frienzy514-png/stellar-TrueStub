@@ -69,6 +69,22 @@ export const writeRateLimiter = rateLimit({
 });
 
 /**
+ * Rate limiter for the analytics read route (#622).
+ *
+ * `/api/analytics` is a GET-only endpoint that paginates the entire
+ * escrow table on every cache miss — the most expensive query in the
+ * backend. `writeRateLimiter` skips GETs, so analytics needs its own
+ * limiter. It reuses `sharedRateLimitOptions` (same window/max as the
+ * write routes) and fires only on safe read methods.
+ */
+export const analyticsRateLimiter = rateLimit({
+  ...sharedRateLimitOptions,
+  skip(req) {
+    return env.NODE_ENV === "test" || !READ_METHODS.has(req.method);
+  },
+});
+
+/**
  * Rate limiter for listings read routes (#771) — applies only to safe
  * read methods (GET/HEAD/OPTIONS). Uses a dedicated, configurable window
  * and max so listing browsing can be tuned independently of writes.
