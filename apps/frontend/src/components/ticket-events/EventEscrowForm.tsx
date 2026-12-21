@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { useWallet } from "@/components/auth/wallet/hooks/wallet.hook";
 import {
   TicketPurchaseData,
@@ -154,6 +154,7 @@ export function EventEscrowForm({
   onCancel,
 }: EventTicketEscrowProps) {
   const { address: guestWallet, connectWallet } = useWallet();
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const {
     escrowFormData,
@@ -171,12 +172,14 @@ export function EventEscrowForm({
   // Handle successful escrow creation
   const handleSuccess = (response: unknown) => {
     console.log("Escrow created:", response);
+    setIsSubmitting(false);
     onEscrowCreated(response as EscrowResponse);
   };
 
   // Handle escrow creation error
   const handleError = (error: unknown) => {
     console.error("Escrow creation failed:", error);
+    setIsSubmitting(false);
   };
 
   // Not connected state
@@ -203,7 +206,10 @@ export function EventEscrowForm({
           <BookingSummary booking={booking} event={event} room={room} />
           
           {!isValid && validationErrors.length > 0 && (
-            <div className="rounded-lg bg-red-50 p-3 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-400">
+            <div
+              role="alert"
+              className="rounded-lg bg-red-50 p-3 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-400"
+            >
               <AlertCircle className="inline-block h-4 w-4 mr-2" />
               {validationErrors[0]}
             </div>
@@ -215,13 +221,24 @@ export function EventEscrowForm({
             <SingleReleaseForm />
           </div>
 
-          {onCancel && (
-            <div className="flex justify-end">
-              <Button variant="ghost" onClick={onCancel}>
+          <div className="flex justify-end gap-2">
+            {onCancel && (
+              <Button variant="ghost" onClick={onCancel} disabled={isSubmitting}>
                 Cancel
               </Button>
-            </div>
-          )}
+            )}
+            <Button
+              type="submit"
+              disabled={!isValid || isSubmitting}
+              aria-disabled={!isValid || isSubmitting}
+              onClick={() => {
+                if (!isValid || isSubmitting) return;
+                setIsSubmitting(true);
+              }}
+            >
+              {isSubmitting ? "Creating Escrow..." : "Create Escrow"}
+            </Button>
+          </div>
         </CardContent>
       </Card>
     );
@@ -244,6 +261,16 @@ export function EventEscrowForm({
       <CardContent className="space-y-6">
         <BookingSummary booking={booking} event={event} room={room} />
 
+        {!isValid && validationErrors.length > 0 && (
+          <div
+            role="alert"
+            className="rounded-lg bg-red-50 p-3 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-400"
+          >
+            <AlertCircle className="inline-block h-4 w-4 mr-2" />
+            {validationErrors[0]}
+          </div>
+        )}
+
         {/* Milestone Preview */}
         <div className="space-y-3">
           <h4 className="text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -259,25 +286,20 @@ export function EventEscrowForm({
                   {index + 1}
                 </div>
                 <div>
-                  <p className="text-sm font-medium">{milestone.description}</p>
-                  {milestone.dueDate && (
-                    <p className="text-xs text-slate-500">
-                      {formatDateSafe(milestone.dueDate)}
-                    </p>
-                  )}
+                  <p className="text-sm font-medium text-slate-900 dark:text-white">
+                    {milestone.title}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {milestone.description}
+                  </p>
                 </div>
               </div>
-              <Badge variant="outline">{milestone.metadata?.percentage}%</Badge>
+              <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                {formatCurrency(milestone.amount, booking.currency || "USDC")}
+              </span>
             </div>
           ))}
         </div>
-
-        {!isValid && validationErrors.length > 0 && (
-          <div className="rounded-lg bg-red-50 p-3 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-400">
-            <AlertCircle className="inline-block h-4 w-4 mr-2" />
-            {validationErrors[0]}
-          </div>
-        )}
 
         <Separator />
 
@@ -285,16 +307,25 @@ export function EventEscrowForm({
           <MultiReleaseForm />
         </div>
 
-        {onCancel && (
-          <div className="flex justify-end">
-            <Button variant="ghost" onClick={onCancel}>
+        <div className="flex justify-end gap-2">
+          {onCancel && (
+            <Button variant="ghost" onClick={onCancel} disabled={isSubmitting}>
               Cancel
             </Button>
-          </div>
-        )}
+          )}
+          <Button
+            type="submit"
+            disabled={!isValid || isSubmitting}
+            aria-disabled={!isValid || isSubmitting}
+            onClick={() => {
+              if (!isValid || isSubmitting) return;
+              setIsSubmitting(true);
+            }}
+          >
+            {isSubmitting ? "Creating Escrow..." : "Create Escrow"}
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );
 }
-
-export default EventEscrowForm;
