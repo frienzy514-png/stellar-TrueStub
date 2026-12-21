@@ -127,34 +127,31 @@ export default function EscrowDetailPage({
 
   const milestones = normalizeMilestones(escrowAny.milestones ?? []);
 
-  // Party info — fall back to empty strings so sub-components don't crash
-  const tenant = escrowAny.approver
-    ? { name: escrowAny.approver, wallet: escrowAny.approver, email: "" }
-    : escrowAny.tenant ?? { name: "—", wallet: "", email: "" };
-  const owner = escrowAny.disputeResolver
-    ? {
-        name: escrowAny.disputeResolver,
-        wallet: escrowAny.disputeResolver,
-        email: "",
-      }
-    : escrowAny.owner ?? { name: "—", wallet: "", email: "" };
-  const beneficiary = escrowAny.serviceProvider
-    ? {
-        name: escrowAny.serviceProvider,
-        wallet: escrowAny.serviceProvider,
-        email: "",
-        releasedDate: "—",
-        depositAmount: formattedAmount,
-        phone: "",
-      }
-    : escrowAny.beneficiary ?? {
-        name: "—",
-        wallet: "",
-        email: "",
-        releasedDate: "—",
-        depositAmount: formattedAmount,
-        phone: "",
-      };
+  // Party info — supply all fields required by StubEscrowTenant / StubEscrowBeneficiary
+  // so EscrowPartyInfo never receives an incomplete shape.
+  const tenant: import("@/components/escrow/views/types").StubEscrowTenant =
+    escrowAny.tenant ?? {
+      name: escrowAny.approver ?? "—",
+      wallet: escrowAny.approver ?? "",
+      email: "",
+      rentalDate: "—",
+      depositAmount: formattedAmount,
+    };
+  const owner: import("@/components/escrow/views/types").StubEscrowParty =
+    escrowAny.owner ?? {
+      name: escrowAny.disputeResolver ?? "—",
+      wallet: escrowAny.disputeResolver ?? "",
+      email: "",
+    };
+  const beneficiary: import("@/components/escrow/views/types").StubEscrowBeneficiary =
+    escrowAny.beneficiary ?? {
+      name: escrowAny.serviceProvider ?? "—",
+      wallet: escrowAny.serviceProvider ?? "",
+      email: "",
+      releasedDate: "—",
+      depositAmount: formattedAmount,
+      phone: "",
+    };
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
