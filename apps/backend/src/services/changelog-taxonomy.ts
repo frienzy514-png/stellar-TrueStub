@@ -22,6 +22,9 @@ export const CHANGELOG_ENTRY_TYPES = {
   REFUND_COMPLETED: "refund.completed",
   TRANSFER_COMPLETED: "transfer.completed",
   ACCOUNT_DELETED: "account.deleted",
+  ADMIN_USER_CREATED: "admin.user.created",
+  ADMIN_USER_UPDATED: "admin.user.updated",
+  ADMIN_USER_DELETED: "admin.user.deleted",
 } as const;
 
 export type ChangelogEntryType = (typeof CHANGELOG_ENTRY_TYPES)[keyof typeof CHANGELOG_ENTRY_TYPES];
@@ -84,6 +87,9 @@ export interface ChangelogEntryMetadata {
     /** Why the account was removed, e.g. "user_request" or "admin_action". */
     reason: string;
   };
+  "admin.user.created": { method: "POST"; statusCode: number };
+  "admin.user.updated": { method: "PUT" | "PATCH"; statusCode: number };
+  "admin.user.deleted": { method: "DELETE"; statusCode: number };
 }
 
 /** Maps a DisputeService transition event to its taxonomy entry type. */

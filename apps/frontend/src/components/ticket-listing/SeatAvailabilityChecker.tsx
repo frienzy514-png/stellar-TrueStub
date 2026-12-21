@@ -3,11 +3,23 @@
 import * as React from "react"
 import { DateRange } from "react-day-picker"
 import { CheckCircle, XCircle, Loader2 } from "lucide-react"
+import {
+  validateDateRange,
+  validateQuantity,
+  validateSeatNumber
+} from "@/lib/booking-validation"
 
 interface SeatAvailabilityCheckerProps {
   dateRange?: DateRange
   listingId?: string
+  /** Optional seat number to validate before checking availability. */
+  seatNumber?: string | number
+  /** Optional ticket/guest quantity to validate. */
+  quantity?: number
+  /** Maximum number of seats available. */
+  availableSeats?: number
   onAvailabilityChange?: (isAvailable: boolean) => void
+  onValidationChange?: (isValid: boolean) => void
   className?: string
 }
 
@@ -20,7 +32,11 @@ interface AvailabilityStatus {
 const SeatAvailabilityChecker: React.FC<SeatAvailabilityCheckerProps> = ({
   dateRange,
   listingId,
+  seatNumber,
+  quantity,
+  availableSeats,
   onAvailabilityChange,
+  onValidationChange,
   className
 }) => {
   const [availability, setAvailability] = React.useState<AvailabilityStatus>({
@@ -28,7 +44,39 @@ const SeatAvailabilityChecker: React.FC<SeatAvailabilityCheckerProps> = ({
     isLoading: false
   })
 
+  const validationErrors = React.useMemo(() => {
+    const errors: string[] = []
+
+    // Missing dates use the friendly "Select dates..." state below; only
+    // validate date values once the user has started selecting them.
+    if (dateRange?.from || dateRange?.to) {
+      errors.push(...validateDateRange(dateRange.from, dateRange.to))
+    }
+
+    if (seatNumber !== undefined) {
+      errors.push(...validateSeatNumber(seatNumber, availableSeats))
+    }
+
+    if (quantity !== undefined) {
+      errors.push(...validateQuantity(quantity, availableSeats))
+    }
+
+    return errors
+  }, [dateRange, seatNumber, quantity, availableSeats])
+
+  const isValid = validationErrors.length === 0
+
+  React.useEffect(() => {
+    onValidationChange?.(isValid)
+  }, [isValid, onValidationChange])
+
   const checkAvailability = React.useCallback(async () => {
+    if (!isValid) {
+      setAvailability({ isAvailable: false, isLoading: false })
+      onAvailabilityChange?.(false)
+      return
+    }
+
     if (!dateRange?.from || !dateRange?.to || !listingId) {
       setAvailability({ isAvailable: false, isLoading: false })
       onAvailabilityChange?.(false)
@@ -62,11 +110,23 @@ const SeatAvailabilityChecker: React.FC<SeatAvailabilityCheckerProps> = ({
       })
       onAvailabilityChange?.(false)
     }
-  }, [dateRange, listingId, onAvailabilityChange])
+  }, [dateRange, listingId, onAvailabilityChange, isValid])
 
   React.useEffect(() => {
     checkAvailability()
   }, [checkAvailability])
+
+  if (!isValid) {
+    return (
+      <div className={className}>
+        <div role="alert" className="space-y-1 text-sm text-red-600">
+          {validationErrors.map((error) => (
+            <p key={error}>{error}</p>
+          ))}
+        </div>
+      </div>
+    )
+  }
 
   if (!dateRange?.from || !dateRange?.to) {
     return (

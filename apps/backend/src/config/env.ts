@@ -29,6 +29,8 @@ export const envSchema = z.object({
 
   // Roadmap variables for upcoming route migrations (optional until routes land)
   TRUSTLESS_WORK_WEBHOOK_SECRET: z.string().min(1).optional(),
+  // Secondary secret accepted during zero-downtime webhook secret rotation.
+  TRUSTLESS_WORK_WEBHOOK_SECRET_SECONDARY: z.string().min(1).optional(),
   // Optional comma-separated IPs/CIDRs allowed to call /webhooks/escrow-status
   // (#532). Defense-in-depth only — HMAC is always enforced. Unset = no IP check.
   TRUSTLESS_WORK_WEBHOOK_ALLOWED_IPS: z
@@ -134,6 +136,10 @@ export const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((val) => val === "true"),
+
+  // Bearer token Prometheus uses to scrape `GET /metrics` (#880). When unset,
+  // only authenticated admins can read the endpoint. See docs/RUNBOOKS.md.
+  METRICS_TOKEN: z.string().min(16, "METRICS_TOKEN must be at least 16 characters").optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

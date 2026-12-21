@@ -52,11 +52,11 @@ import { changelogService } from "../services/changelog.service";
 import { AppError } from "../middleware/errorHandler";
 import { alertService } from "../services/alert.service";
 import { trackFinancialOperation } from "../lib/financial-operation-monitor";
-import { openApiRegistry } from "../openapi/registry";
+import { registerRoute } from "../lib/openapi";
 
 export const refundsRouter = Router();
 
-openApiRegistry.registerPath({
+registerRoute({
   method: "post",
   path: "/api/refunds/claim",
   summary: "Claim a refund for a disputed escrow",
@@ -66,37 +66,35 @@ openApiRegistry.registerPath({
     "on-chain attempt failed, in which case the refund is retried (bounded by MAX_REFUND_ATTEMPTS). " +
     "The caller identity (claimedBy) is derived from the verified session, never from the request body.",
   tags: ["Refunds"],
-  security: [{ bearerAuth: [] }],
-  request: {
-    body: {
-      required: true,
-      content: {
-        "application/json": {
-          schema: {
-            type: "object",
-            required: ["refundId", "escrowId", "refundTo"],
-            properties: {
-              refundId: { type: "string", description: "Unique idempotency key" },
-              escrowId: { type: "string", description: "Trustless Work escrow contract id (C...)" },
-              refundTo: {
-                type: "string",
-                pattern: "^[GC][A-Z2-7]{55}$",
-                description: "Buyer's Stellar address receiving the refund",
-              },
-              amount: {
-                oneOf: [{ type: "string" }, { type: "number" }],
-                description: "Full disputed escrow balance",
-              },
-              currency: { type: "string", description: "Optional currency, e.g. USDC" },
-              escrowType: {
-                type: "string",
-                enum: ["single-release", "multi-release"],
-                default: "single-release",
-              },
-              milestoneIndex: {
-                type: "string",
-                description: "Required for multi-release escrows",
-              },
+  security: [{ firebaseAuth: [] }],
+  requestBody: {
+    required: true,
+    content: {
+      "application/json": {
+        schema: {
+          type: "object",
+          required: ["refundId", "escrowId", "refundTo"],
+          properties: {
+            refundId: { type: "string", description: "Unique idempotency key" },
+            escrowId: { type: "string", description: "Trustless Work escrow contract id (C...)" },
+            refundTo: {
+              type: "string",
+              pattern: "^[GC][A-Z2-7]{55}$",
+              description: "Buyer's Stellar address receiving the refund",
+            },
+            amount: {
+              oneOf: [{ type: "string" }, { type: "number" }],
+              description: "Full disputed escrow balance",
+            },
+            currency: { type: "string", description: "Optional currency, e.g. USDC" },
+            escrowType: {
+              type: "string",
+              enum: ["single-release", "multi-release"],
+              default: "single-release",
+            },
+            milestoneIndex: {
+              type: "string",
+              description: "Required for multi-release escrows",
             },
           },
         },

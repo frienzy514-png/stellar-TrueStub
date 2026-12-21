@@ -8,6 +8,7 @@ import { EventDatePicker } from "./EventDatePicker"
 import { TicketPriceCalculator } from "./TicketPriceCalculator"
 import { SeatAvailabilityChecker } from "./SeatAvailabilityChecker"
 import { PurchaseButton } from "./PurchaseButton"
+import { TicketListingCardSkeleton } from "./TicketListingCardSkeleton"
 import { Users, Calendar } from "lucide-react"
 
 interface TicketListingCardProps {
@@ -23,6 +24,7 @@ interface TicketListingCardProps {
   onBookingComplete?: (purchaseId: string) => void
   onBookingError?: (error: string) => void
   className?: string
+  isLoading?: boolean
 }
 
 const TicketListingCard: React.FC<TicketListingCardProps> = ({
@@ -34,7 +36,8 @@ const TicketListingCard: React.FC<TicketListingCardProps> = ({
   onBookingStart,
   onBookingComplete,
   onBookingError,
-  className
+  className,
+  isLoading = false
 }) => {
   const [dateRange, setDateRange] = React.useState<DateRange | undefined>()
   const [guestCount, setGuestCount] = React.useState(1)
@@ -67,6 +70,10 @@ const TicketListingCard: React.FC<TicketListingCardProps> = ({
 
   const handleBookingError = (error: string) => {
     onBookingError?.(error)
+  }
+
+  if (isLoading) {
+    return <TicketListingCardSkeleton className={className} />
   }
 
   return (

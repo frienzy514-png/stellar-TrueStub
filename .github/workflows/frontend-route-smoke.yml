@@ -1,0 +1,130 @@
+name: Frontend Route Smoke Test
+
+# Builds the real Next.js app and checks that its main routes actually render
+# (closes #889).
+#
+# The frontend reached `main` 404ing on every route (a stray root `app/`
+# directory shadowed `src/app/`) and failing to compile (a dangling
+# `GraphQLDebugger` import). Lint, typecheck and unit tests did not catch
+# either, so this job checks the build output and the served pages directly:
+#
+#   1. sets placeholder `NEXT_PUBLIC_FIREBASE_*` values so the build does not
+#      depend on real credentials;
+#   2. runs `next build` (via the workspace `build` script);
+#   3. asserts `.next/server/app-paths-manifest.json` contains real routes,
+#      not just `/_not-found`;
+#   4. starts `next start` and asserts HTTP 200 on `/`, `/login`, `/register`.
+#
+# It has no `paths` filter so it can be a REQUIRED status check on `main`
+# (see docs/branch-protection.md): a required check skipped by a path filter
+# never reports and blocks the PR.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  frontend-routes:
+    name: Frontend builds and serves /, /login, /register (#889)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Placeholder Firebase web config — enough for the client SDK to
+      # initialise during build/SSR without talking to a real project.
+      NEXT_PUBLIC_FIREBASE_API_KEY: ci-placeholder-api-key
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ci-placeholder.firebaseapp.com
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: ci-placeholder
+      NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ci-placeholder.appspot.com
+      NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "000000000000"
+      NEXT_PUBLIC_FIREBASE_APP_ID: "1:000000000000:web:0000000000000000"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: yarn
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Build frontend
+        run: yarn workspace @truestub/frontend build
+
+      - name: Assert the build produced real app routes
+        working-directory: apps/frontend
+        run: |
+          set -euo pipefail
+          MANIFEST=".next/server/app-paths-manifest.json"
+          if [ ! -f "$MANIFEST" ]; then
+            echo "::error::$MANIFEST was not produced by next build."
+            exit 1
+          fi
+
+          echo "App routes in $MANIFEST:"
+          jq -r 'keys[]' "$MANIFEST" | sort
+
+          real_routes=$(jq '[keys[] | select(startswith("/_not-found") | not)] | length' "$MANIFEST")
+          if [ "$real_routes" -eq 0 ]; then
+            echo "::error::$MANIFEST only contains /_not-found — no app routes were built (is a stray root app/ directory shadowing src/app/?)."
+            exit 1
+          fi
+
+          for route in "/page" "/login/page" "/register/page"; do
+            if ! jq -e --arg r "$route" 'has($r)' "$MANIFEST" > /dev/null; then
+              echo "::error::$MANIFEST is missing the expected route entry ${route}."
+              exit 1
+            fi
+          done
+          echo "OK: ${real_routes} app route(s) built, including /, /login and /register."
+
+      - name: Start frontend and check routes return 200
+        working-directory: apps/frontend
+        env:
+          PORT: "3100"
+        run: |
+          set -uo pipefail
+          LOG="$RUNNER_TEMP/frontend-start.log"
+          BASE="http://127.0.0.1:${PORT}"
+
+          yarn next start -p "$PORT" > "$LOG" 2>&1 &
+          server_pid=$!
+
+          fail() {
+            echo "::error::$1"
+            echo "----- next start output -----"
+            cat "$LOG"
+            kill "$server_pid" 2>/dev/null || true
+            exit 1
+          }
+
+          ready=false
+          for _ in $(seq 60); do
+            if curl -s -o /dev/null --max-time 5 "${BASE}/"; then
+              ready=true
+              break
+            fi
+            kill -0 "$server_pid" 2>/dev/null || fail "next start exited before serving requests."
+            sleep 1
+          done
+          [ "$ready" = "true" ] || fail "next start did not accept connections within 60s."
+
+          for path in / /login /register; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "${BASE}${path}" || echo "000")
+            [ "$code" = "200" ] || fail "GET ${path} returned ${code}, expected 200."
+            echo "GET ${path}: ${code}"
+          done
+
+          kill "$server_pid" 2>/dev/null || true
+          echo "OK: /, /login and /register all returned 200."

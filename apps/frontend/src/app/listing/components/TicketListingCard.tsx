@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Calendar, Users, Star, Shield, CreditCard, Clock } from "lucide-react"
 
 interface BookingDetails {
@@ -70,16 +71,59 @@ const TicketListingCard = ({
 
   if (isLoading) {
     return (
-      <Card className="w-full animate-pulse sticky top-24">
+      <Card
+        className="w-full sticky top-24 shadow-lg"
+        role="status"
+        aria-busy="true"
+        aria-label="Loading booking details"
+      >
+        <span className="sr-only">Loading booking details…</span>
         <CardHeader>
-          <div className="h-8 bg-gray-200 rounded w-3/4"></div>
-          <div className="h-4 bg-gray-200 rounded w-1/2"></div>
+          <div className="flex items-center justify-between gap-4">
+            <div className="space-y-2">
+              <Skeleton className="h-8 w-32" />
+              <Skeleton className="h-4 w-20" />
+            </div>
+            <Skeleton className="h-5 w-24" />
+          </div>
         </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            <div className="h-10 bg-gray-200 rounded"></div>
-            <div className="h-10 bg-gray-200 rounded"></div>
-            <div className="h-12 bg-gray-200 rounded"></div>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-2 gap-2">
+            <Skeleton className="h-16 w-full rounded-lg" />
+            <Skeleton className="h-16 w-full rounded-lg" />
+          </div>
+          <Skeleton className="h-16 w-full rounded-lg" />
+          <Skeleton className="h-12 w-full rounded-md" />
+          <Skeleton className="h-10 w-full rounded-md" />
+          <Skeleton className="mx-auto h-4 w-40" />
+          <Separator />
+          <div className="space-y-3">
+            <div className="flex justify-between gap-4">
+              <Skeleton className="h-4 w-28" />
+              <Skeleton className="h-4 w-14" />
+            </div>
+            <div className="flex justify-between gap-4">
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-4 w-14" />
+            </div>
+            <div className="flex justify-between gap-4">
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="h-4 w-14" />
+            </div>
+            <div className="flex justify-between gap-4">
+              <Skeleton className="h-4 w-16" />
+              <Skeleton className="h-4 w-14" />
+            </div>
+            <Separator />
+            <div className="flex justify-between gap-4">
+              <Skeleton className="h-5 w-12" />
+              <Skeleton className="h-5 w-20" />
+            </div>
+          </div>
+          <div className="flex items-center justify-center gap-4 pt-4">
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className="h-3 w-24" />
           </div>
         </CardContent>
       </Card>

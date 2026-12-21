@@ -124,6 +124,28 @@ export default function WalletConnectionModal({
         />
       )}
 
+      {isOpen && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="wallet-connection-modal-title"
+        >
+          <div className="bg-white dark:bg-gray-900 rounded-lg p-6 w-full max-w-md mx-4 max-h-[90vh] overflow-y-auto shadow-2xl border border-gray-200 dark:border-gray-800">
+            <div className="flex items-center justify-between mb-6">
+              <h2 id="wallet-connection-modal-title" className="text-xl font-bold text-gray-900 dark:text-white">
+                Connect Wallet
+              </h2>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close connect wallet modal"
+                className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 p-1 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                ×
+              </button>
+            </div>
+
         {error && (
           <div className="mb-4 p-3 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg" role="alert">
             <p className="text-red-800 dark:text-red-300 text-sm font-medium">{error.message}</p>
@@ -233,6 +255,8 @@ export default function WalletConnectionModal({
             TrueStub supports multiple blockchain networks for secure P2P
             transactions
           </p>
+        </div>
+          </div>
         </div>
       )}
     </>

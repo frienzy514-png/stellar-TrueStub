@@ -1,0 +1,47 @@
+name: Conflict Marker Check
+
+# Fails any PR (and any push to main) that contains an unresolved
+# merge-conflict marker (closes #887).
+#
+# Bare `=======` lines have reached `main` at least four times
+# (lib/trustless-work.ts, routes/listings.ts, contracts/DESIGN.md,
+# services/hasura.service.ts). Each one is a syntax error in source files, and
+# nothing caught them because PRs were merged with failing checks bypassed.
+#
+# This job is deliberately tiny — no install, no build — so it finishes in
+# seconds and can be a REQUIRED status check on `main` (see
+# docs/branch-protection.md). It has no `paths` filter on purpose: a required
+# check that is skipped by a path filter never reports, which blocks the PR.
+#
+# It also runs on `push` to `main`, so a merge that bypassed branch protection
+# still leaves a visible red check on the commit.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  conflict-markers:
+    name: No unresolved merge-conflict markers (#887)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Scan tracked files for conflict markers
+        run: |
+          set -uo pipefail
+          # Matches `<<<<<<<`, `=======` and `>>>>>>>` at the start of a line,
+          # followed by a space (e.g. `<<<<<<< HEAD`) or end of line. Lockfiles
+          # are excluded because they are generated.
+          if git grep -nE '^(<<<<<<<|=======|>>>>>>>)( |$)' -- . ':!**/*.lock'; then
+            echo ""
+            echo "::error::Unresolved merge-conflict marker(s) found (listed above). Resolve the conflict and remove the marker lines."
+            exit 1
+          fi
+          echo "OK: no merge-conflict markers found."

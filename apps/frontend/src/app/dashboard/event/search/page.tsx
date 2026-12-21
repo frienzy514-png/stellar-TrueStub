@@ -5,10 +5,13 @@ import React from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import DatePicker from "@/components/events/search/datepicker";
+import { useDebouncedSearch } from "@/components/events/search/useDebouncedSearch";
 import Link from "next/link";
 import { Heart, MapPin } from "lucide-react";
 
 export default function EventSearch() {
+  const [query, setQuery] = React.useState("");
+  const { inputValue, handleChange, flush } = useDebouncedSearch(setQuery);
   const searchData = [
     {
       image: "/img/room1.png",
@@ -45,27 +48,51 @@ export default function EventSearch() {
     <div className="mt-[20px]">
       <Header />
       <h1 className="text-2xl font-bold">Find an event</h1>
-      <div className="flex justify-between items-center mt-6">
+      <form
+        className="flex justify-between items-center mt-6"
+        onSubmit={(event) => {
+          // Enter submits immediately instead of waiting for the debounce.
+          event.preventDefault();
+          flush();
+        }}
+      >
         <div className="flex justify-between items-center gap-[10px]">
           <div>
-            <label className="block mb-3">Date</label>
+            <label htmlFor="event-search-date" className="block mb-3">
+              Date
+            </label>
             <DatePicker />
           </div>
           <div>
-            <label className="block mb-3">Where to</label>
-            <Input placeholder="San José, San Pedro" className="w-full" />
+            <label htmlFor="event-search-query" className="block mb-3">
+              Where to
+            </label>
+            <Input
+              id="event-search-query"
+              placeholder="San José, San Pedro"
+              className="w-full"
+              value={inputValue}
+              onChange={(event) => handleChange(event.target.value)}
+            />
           </div>
         </div>
 
-        <Button>Search</Button>
-      </div>
+        <Button type="submit">Search</Button>
+      </form>
       <div className="flex justify-end">
         <Link href={"#"} className="text-sky-600">
           View all
         </Link>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6 mt-8">
-        {searchData.map((data, idx) => (
+        {searchData
+          .filter(
+            (data) =>
+              !query.trim() ||
+              data.name.toLowerCase().includes(query.trim().toLowerCase()) ||
+              data.location.toLowerCase().includes(query.trim().toLowerCase()),
+          )
+          .map((data, idx) => (
           <Card key={idx}>
             <img
               src={data.image}
