@@ -58,7 +58,7 @@ import { z } from "zod";
 import { changelogService, CHANGELOG_ERROR_CODES } from "../services/changelog.service";
 import { CHANGELOG_ENTRY_TYPES, isChangelogEntryType } from "../services/changelog-taxonomy";
 import { AppError } from "../middleware/errorHandler";
-import { getRequestId } from "../lib/request-id";
+import { getRequestId } from "../middleware/requestLogger";
 import { setSentryRequestContext } from "../lib/sentry";
 import { registerRoute } from "../lib/openapi";
 

@@ -30,12 +30,12 @@
 import { Router, Request, Response } from "express";
 import { z } from "zod";
 import * as Sentry from "@sentry/node";
-import { disputeService, MAX_DISPUTE_PAGE_SIZE } from "../services/dispute.service";
+import { disputeService } from "../services/dispute.service";
 import { changelogService } from "../services/changelog.service";
 import { CHANGELOG_ENTRY_TYPES } from "../services/changelog-taxonomy";
 import { AppError } from "../middleware/errorHandler";
 import { trackFinancialOperation } from "../lib/financial-operation-monitor";
-import { getRequestId } from "../lib/request-id";
+import { getRequestId } from "../middleware/requestLogger";
 import { requireAuth } from "../middleware/auth";
 import { registerOpenApiRoute } from "../lib/openapi";
 

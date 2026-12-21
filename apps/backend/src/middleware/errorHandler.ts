@@ -14,6 +14,7 @@
 import { ErrorRequestHandler, Request, Response, NextFunction } from "express";
 import { logger } from "../lib/logger";
 import { env } from "../config/env";
+import { Sentry } from "../lib/sentry";
 
 // ── Typed application error ────────────────────────────────────────────────
 
@@ -40,6 +41,19 @@ function isCorsError(err: unknown): boolean {
   return (
     err instanceof Error &&
     err.message.startsWith("CORS:")
+  );
+}
+
+function isTimeoutError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const code = (err as { code?: unknown }).code;
+  return (
+    code === "TRUSTLESS_WORK_TIMEOUT" ||
+    code === "ETIMEDOUT" ||
+    code === "ECONNABORTED" ||
+    err.name === "TimeoutError" ||
+    err.name === "AbortError" ||
+    /timed?\s*out/i.test(err.message)
   );
 }
 
@@ -71,6 +85,19 @@ export const errorHandler: ErrorRequestHandler = (
     return;
   }
 
+  // ── External Trustless Work timeouts ─────────────────────────────────────
+  // Map upstream timeouts to a safe 504 without leaking internals.
+  if (isTimeoutError(err)) {
+    req.log?.warn({ err }, "Upstream Trustless Work request timed out");
+    res.status(504).json({
+      error: {
+        code: "TRUSTLESS_WORK_TIMEOUT",
+        message: "The Trustless Work service did not respond in time. Please try again later.",
+      },
+    });
+    return;
+  }
+
   // ── SyntaxError from express.json() ──────────────────────────────────────
   if (err instanceof SyntaxError && "body" in err) {
     req.log?.warn({ err }, "Malformed JSON body");
@@ -84,6 +111,7 @@ export const errorHandler: ErrorRequestHandler = (
   // Log the full error (with stack) but never expose internals to the client.
   const fallbackLogger = req.log ?? logger;
   fallbackLogger.error({ err }, "Unhandled error");
+  Sentry.captureException(err);
 
   const body: { error: { code: string; message: string; stack?: string } } = {
     error: {

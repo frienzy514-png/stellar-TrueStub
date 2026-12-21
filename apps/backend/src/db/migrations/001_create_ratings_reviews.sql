@@ -1,7 +1,10 @@
 -- =============================================================================
 -- Migration: 001_create_ratings_reviews.sql
 -- Description: Minimal rating and review schema for buyer/seller reputation
+-- Run via node-pg-migrate: `yarn workspace @truestub/backend migrate:up`
 -- =============================================================================
+
+-- Up Migration
 
 CREATE TABLE IF NOT EXISTS reviews (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -16,6 +19,22 @@ CREATE TABLE IF NOT EXISTS reviews (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT unique_escrow_reviewer UNIQUE (escrow_id, reviewer_id)
 );
+
+-- Duplicate-review safeguard: ensure the (escrow_id, reviewer_id) uniqueness
+-- constraint exists even if the table was created by an earlier revision of
+-- this migration without it. One review per escrow per reviewer.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'unique_escrow_reviewer'
+          AND conrelid = 'reviews'::regclass
+    ) THEN
+        ALTER TABLE reviews
+            ADD CONSTRAINT unique_escrow_reviewer UNIQUE (escrow_id, reviewer_id);
+    END IF;
+END $$;
 
 -- Indices for performance
 CREATE INDEX IF NOT EXISTS idx_reviews_reviewee_id ON reviews(reviewee_id);
@@ -37,3 +56,8 @@ SELECT
     ROUND((COUNT(*) FILTER (WHERE rating >= 4)::NUMERIC / NULLIF(COUNT(*), 0) * 100)::NUMERIC, 1)::FLOAT AS positive_percentage
 FROM reviews
 GROUP BY reviewee_id;
+
+-- Down Migration
+
+DROP VIEW IF EXISTS user_reputation_summary;
+DROP TABLE IF EXISTS reviews;

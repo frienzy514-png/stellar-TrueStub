@@ -19,6 +19,7 @@ node_modules
 # misc
 .DS_Store
 *.pem
+Thumbs.db
 
 # debug
 npm-debug.log*
@@ -31,6 +32,42 @@ yarn-error.log*
 !.env.example
 !apps/backend/.env.example
 
-
 # rust / soroban contracts build output
 **/target/
+
+# test snapshots (Jest + Rust/Soroban)
+**/__snapshots__/
+**/test_snapshots/
+*.snap
+
+# test coverage
+coverage/
+
+# build output
+dist/
+build/
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS artefacts
+.DS_Store
+
+# migration tooling artefacts
+deploy-migrations.log
+.migration-audit-before.json
+
+# additional snapshot formats (e.g. Vitest inline snapshots)
+*.snap
+
+# additional build / test artefacts (shared across workspaces)
+*.tsbuildinfo
+*.log
+storybook-static/
+.firebase/
+
+**/__snapshots__/
+**/*.snap

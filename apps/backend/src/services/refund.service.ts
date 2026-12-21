@@ -44,15 +44,13 @@ import {
   trustlessWorkClient,
 } from "../lib/trustless-work";
 import { assertMainnetSubmissionAllowed, type NetworkGuardConfig } from "../lib/network-guard";
-import { getRequestId } from "../lib/request-id";
+import { getCorrelationId as getRequestId } from "../middleware/requestLogger";
 import { logger } from "../lib/logger";
 import { captureException } from "../lib/sentry";
 import { HasuraService } from "./hasura.service";
 import { queryWithTimeout } from "../lib/postgres";
 
 // Test-only in-memory store, kept out of this module (#516).
-// The local import is required so the singleton below can call `new InMemoryRefundStore()` (#866).
-import { InMemoryRefundStore } from "./refund.memory-store";
 export { InMemoryRefundStore, REFUND_STORE_MAX, REFUND_STORE_TTL_MS } from "./refund.memory-store";
 
 // ── Types ──────────────────────────────────────────────────────────────────
