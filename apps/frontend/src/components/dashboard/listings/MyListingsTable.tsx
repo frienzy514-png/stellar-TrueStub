@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/table";
 import { ListingStatusBadge } from "@/components/dashboard/listings/ListingStatusBadge";
 import { ListingActionsMenu } from "@/components/dashboard/listings/ListingActionsMenu";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useTicketListings } from "@/hooks/useTicketListings";
 
 const ITEMS_PER_PAGE = 5;
@@ -64,6 +65,12 @@ export function MyListingsTable() {
         <span>Items per page: {ITEMS_PER_PAGE}</span>
       </div>
 
+      {loading && (
+        <span className="sr-only" role="status">
+          Loading listings...
+        </span>
+      )}
+
       <div className="overflow-hidden rounded-lg border border-border">
         <Table>
           <TableHeader>
@@ -79,14 +86,39 @@ export function MyListingsTable() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {loading || error || listings.length === 0 ? (
+            {loading ? (
+              Array.from({ length: ITEMS_PER_PAGE }).map((_, index) => (
+                <TableRow key={index}>
+                  <TableCell>
+                    <Skeleton className="h-4 w-6" />
+                  </TableCell>
+                  <TableCell>
+                    <Skeleton className="h-4 w-32" />
+                  </TableCell>
+                  <TableCell>
+                    <Skeleton className="h-4 w-24" />
+                  </TableCell>
+                  <TableCell>
+                    <Skeleton className="h-4 w-10" />
+                  </TableCell>
+                  <TableCell>
+                    <Skeleton className="h-5 w-20 rounded-full" />
+                  </TableCell>
+                  <TableCell>
+                    <Skeleton className="h-4 w-8" />
+                  </TableCell>
+                  <TableCell>
+                    <Skeleton className="h-4 w-16" />
+                  </TableCell>
+                  <TableCell>
+                    <Skeleton className="h-8 w-8" />
+                  </TableCell>
+                </TableRow>
+              ))
+            ) : error || listings.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
-                  {loading
-                    ? "Loading listings..."
-                    : error
-                      ? "Failed to load listings."
-                      : "No listings found."}
+                  {error ? "Failed to load listings." : "No listings found."}
                 </TableCell>
               </TableRow>
             ) : (
