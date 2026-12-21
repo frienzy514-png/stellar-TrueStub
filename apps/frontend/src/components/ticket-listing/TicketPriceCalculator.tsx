@@ -4,7 +4,7 @@ import * as React from "react"
 import { DateRange } from "react-day-picker"
 import { differenceInDays, isValid } from "date-fns"
 import { X } from "lucide-react"
-import { formatCurrency } from "@/utils/format"
+import { formatCurrency } from "@/lib/utils"
 
 interface TicketPriceCalculatorProps {
   basePrice: number
