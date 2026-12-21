@@ -17,6 +17,7 @@ no prior context on this codebase should be able to follow it.
 - [Double refund detected](#double-refund-detected)
 - [Lost dispute state after a restart](#lost-dispute-state-after-a-restart)
 - [Health probes: `/health` vs `/health/deep`](#health-probes-health-vs-healthdeep)
+- [Metrics scraping: `GET /metrics`](#metrics-scraping-get-metrics)
 
 _Last checked against the code: 2026-10-18 (`apps/backend/src/routes/refunds.ts`,
 `apps/backend/src/services/refund.service.ts`,
@@ -416,3 +417,57 @@ Cloud Run startup probes), point the readiness/startup check at
 
 See also: [Deployment guide](DEPLOYMENT.md#health-probes) for how probes are
 configured per environment.
+
+---
+
+## Metrics scraping: `GET /metrics`
+
+The backend exposes in-process Prometheus metrics (text exposition format,
+`Content-Type: text/plain; version=0.0.4`) at `GET /metrics`. Metrics include
+the webhook counters `webhook_accepted_total`, `webhook_duplicate_total`,
+`webhook_invalid_total`, `webhook_failed_total` and the
+`webhook_processing_latency_seconds` histogram.
+
+The endpoint is **never public**. A request is allowed only when it carries:
+
+- `Authorization: Bearer <METRICS_TOKEN>` (for Prometheus), or
+- a Firebase ID token for a user with the `admin` role.
+
+Anything else gets `401` (no/invalid credentials) or `403` (authenticated but
+not an admin). If `METRICS_TOKEN` is unset, only admins can read the endpoint.
+
+### Configure the token
+
+Set `METRICS_TOKEN` in the backend environment to a long random value (at least
+16 characters), e.g. `openssl rand -hex 32`. Store it in the same secret store
+as the other backend secrets and rotate it by updating both the backend and the
+Prometheus secret, then restarting the backend.
+
+### Prometheus scrape config
+
+```yaml
+scrape_configs:
+  - job_name: truestub-backend
+    metrics_path: /metrics
+    scheme: https
+    scrape_interval: 15s
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/truestub-metrics-token
+    static_configs:
+      - targets: ["api.example.com"]
+```
+
+Metrics are process-local: each backend instance reports its own counters, and
+they reset on restart. Use `rate()` / `increase()` in queries rather than raw
+counter values.
+
+### Verify
+
+```bash
+# Authenticated: Prometheus text including webhook_accepted_total
+curl -s -H "Authorization: Bearer $METRICS_TOKEN" https://api.example.com/metrics | grep webhook_accepted_total
+
+# Unauthenticated: 401
+curl -s -o /dev/null -w '%{http_code}\n' https://api.example.com/metrics
+```

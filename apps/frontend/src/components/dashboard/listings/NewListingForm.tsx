@@ -20,6 +20,11 @@ import {
 import { INSERT_TICKET_LISTING } from "@/graphql/mutations/ticket-listing-mutations";
 import { useCurrentUserId } from "@/hooks/useCurrentUserId";
 import { notifyListingCreated } from "@/lib/listing-alerts-api";
+import {
+  ACCEPTED_IMAGE_ACCEPT,
+  IMAGE_REQUIREMENTS_LABEL,
+  validateImageFile,
+} from "@/components/ticket-listing/imageValidation";
 
 type LeftField = {
   id: string;
@@ -63,6 +68,18 @@ export function NewListingForm() {
   const [bundlePrice, setBundlePrice] = useState("");
 
   const parsedQuantity = Math.max(1, parseInt(ticketQuantity, 10) || 1);
+
+  // Reject unsupported/oversized listing images before they are attached to
+  // the listing payload (#759).
+  const handleImageSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    const validationError = validateImageFile(file);
+    if (validationError) {
+      toast.error(validationError, { duration: 4000 });
+      event.target.value = "";
+    }
+  };
+
   const parsedUnitPrice = parseFloat(amount) || 0;
   const parsedBundlePrice = bundlePrice ? parseFloat(bundlePrice) : undefined;
   const isBundle = parsedQuantity > 1;
@@ -297,6 +314,9 @@ export function NewListingForm() {
 
           <div className="space-y-1.5">
             <Label>Images</Label>
+            <p className="text-xs text-muted-foreground">
+              {IMAGE_REQUIREMENTS_LABEL}
+            </p>
             <div className="grid grid-cols-3 gap-2">
               <label
                 htmlFor="apt-img-main"
@@ -305,8 +325,10 @@ export function NewListingForm() {
                 <input
                   id="apt-img-main"
                   type="file"
-                  accept="image/*"
+                  accept={ACCEPTED_IMAGE_ACCEPT}
+                  aria-label="Main listing image"
                   className="sr-only"
+                  onChange={handleImageSelect}
                 />
                 <Plus className="h-6 w-6 text-gray-400" />
               </label>
@@ -321,8 +343,10 @@ export function NewListingForm() {
                     <input
                       id={`apt-img-${slot}`}
                       type="file"
-                      accept="image/*"
+                      accept={ACCEPTED_IMAGE_ACCEPT}
+                      aria-label={`Additional listing image ${slot}`}
                       className="sr-only"
+                      onChange={handleImageSelect}
                     />
                     <Plus className="h-4 w-4 text-gray-400" />
                   </label>

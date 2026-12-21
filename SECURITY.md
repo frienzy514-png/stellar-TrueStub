@@ -62,6 +62,16 @@ would matter most:
   `sync-user`/`validate-reset-token` endpoints (see `apps/backend/README.md`
   for their current implementation status).
 
+## Webhook secret rotation
+
+To rotate the Trustless Work webhook secret without downtime:
+
+1. Set `TRUSTLESS_WORK_WEBHOOK_SECRET_SECONDARY` to the new secret and deploy.
+   Deliveries signed with either secret are accepted.
+2. Switch the signing secret in Trustless Work to the new value.
+3. Move the new value into `TRUSTLESS_WORK_WEBHOOK_SECRET`, unset
+   `TRUSTLESS_WORK_WEBHOOK_SECRET_SECONDARY`, and deploy again.
+
 ## Decision: IP allowlisting for `/webhooks/escrow-status` (#532)
 
 **Status:** optional allowlist added, off by default. HMAC remains the

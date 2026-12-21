@@ -54,7 +54,12 @@ const STRENGTH_COLORS = [
 
 function PasswordStrengthBar({ score }: { score: number }) {
   return (
-    <div className="space-y-1" aria-label={`Password strength: ${STRENGTH_LABELS[score]}`}>
+    <div
+      id="password-strength"
+      className="space-y-1"
+      aria-live="polite"
+      aria-label={`Password strength: ${STRENGTH_LABELS[score]}`}
+    >
       <div className="flex gap-1">
         {Array.from({ length: 5 }).map((_, i) => (
           <div
@@ -197,6 +202,9 @@ export default function RegisterPage() {
                 <Label htmlFor="firstName">{t("auth.firstName")}</Label>
                 <Input
                   id="firstName"
+                  autoComplete="given-name"
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? "register-error" : undefined}
                   placeholder={t("auth.firstNamePlaceholder")}
                   required
                   value={firstName}
@@ -207,6 +215,9 @@ export default function RegisterPage() {
                 <Label htmlFor="lastName">{t("auth.lastName")}</Label>
                 <Input
                   id="lastName"
+                  autoComplete="family-name"
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? "register-error" : undefined}
                   placeholder={t("auth.lastNamePlaceholder")}
                   required
                   value={lastName}
@@ -237,6 +248,9 @@ export default function RegisterPage() {
                 <Input
                   id="phone"
                   type="tel"
+                  autoComplete="tel"
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? "register-error" : undefined}
                   placeholder={t("auth.phonePlaceholder")}
                   required
                   value={phone}
@@ -270,6 +284,9 @@ export default function RegisterPage() {
               <Input
                 id="email"
                 type="email"
+                autoComplete="email"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? "register-error" : undefined}
                 placeholder={t("auth.emailPlaceholder")}
                 required
                 value={email}
@@ -283,6 +300,9 @@ export default function RegisterPage() {
               <Input
                 id="password"
                 type="password"
+                autoComplete="new-password"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={`register-error${passwordStrength >= 0 ? " password-strength" : ""}`}
                 placeholder={t("auth.passwordPlaceholder")}
                 required
                 minLength={6}
@@ -305,7 +325,14 @@ export default function RegisterPage() {
             </Button>
 
             {error && (
-              <p className="text-center text-sm text-red-600">{error}</p>
+              <p
+                id="register-error"
+                role="alert"
+                aria-live="assertive"
+                className="text-center text-sm text-red-600"
+              >
+                {error}
+              </p>
             )}
           </form>
 

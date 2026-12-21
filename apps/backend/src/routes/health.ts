@@ -93,7 +93,8 @@ registerRoute({
 healthRouter.get("/deep", async (_req, res) => {
   const result = await checkDeepHealth();
   const webhookVerificationConfigured = Boolean(
-    env.WEBHOOK_SECRET && env.WEBHOOK_SECRET.trim().length > 0
+    env.TRUSTLESS_WORK_WEBHOOK_SECRET &&
+      env.TRUSTLESS_WORK_WEBHOOK_SECRET.trim().length > 0
   );
   res.status(result.status === "down" ? 503 : 200).json({
     ...result,

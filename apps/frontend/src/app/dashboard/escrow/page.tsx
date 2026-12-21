@@ -49,15 +49,31 @@ const FILTER_TABS = [
   "Disputed",
 ] as const;
 
+/** Map display filter tab labels to Trustless Work status strings. */
+const FILTER_STATUS_MAP: Record<string, string[]> = {
+  Pending: ["pending"],
+  Active: ["funded", "transfer_confirmed", "transfer_finalized"],
+  Completed: ["completed"],
+  Disputed: ["disputed"],
+};
+
 export default function EscrowPage() {
   const router = useRouter();
+  const { address } = useWallet();
   const [activeFilter, setActiveFilter] =
     useState<(typeof FILTER_TABS)[number]>("All");
+
+  const { data: escrows = [], isLoading, isError } = useEscrowsBySignerQuery({
+    signer: address ?? "",
+    enabled: !!address,
+    validateOnChain: false,
+  });
 
   const handleViewEscrow = (id: string) => {
     router.push(`/dashboard/escrow/${id}`);
   };
 
+  // #495 — navigate to the supported creation flow instead of console.log
   const handleNewEscrow = () => {
     router.push(NEW_ESCROW_ROUTE);
   };
@@ -69,10 +85,36 @@ export default function EscrowPage() {
     }).format(amount);
   };
 
-  const filteredEscrows = STUB_ESCROWS.filter((escrow) => {
+  const filteredEscrows = escrows.filter((escrow) => {
     if (activeFilter === "All") return true;
-    return escrow.status.toUpperCase() === activeFilter.toUpperCase();
+    const allowed = FILTER_STATUS_MAP[activeFilter] ?? [];
+    return allowed.includes((escrow.status as string).toLowerCase());
   });
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-[40vh]">
+        <div
+          role="status"
+          aria-label="Loading escrows"
+          className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-primary dark:border-white"
+        />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[40vh] gap-4">
+        <p className="text-red-500 dark:text-red-400">
+          Failed to load your escrows. Please try again.
+        </p>
+        <Button variant="outline" onClick={() => router.refresh()}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 w-full">

@@ -21,6 +21,7 @@ const DatePicker = () => {
       <PopoverTrigger asChild>
         <Button
           variant={"outline"}
+          aria-label="Pick a date"
           className={cn(
             "w-full justify-start text-left font-normal",
             !date && "text-muted-foreground",

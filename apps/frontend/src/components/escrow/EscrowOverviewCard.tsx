@@ -2,13 +2,19 @@
 
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { useWalletContext } from "@/components/tw-blocks/wallet-kit/WalletProvider";
 import { useEscrowsBySignerQuery } from "@/components/tw-blocks/tanstack/useEscrowsBySignerQuery";
+
+interface EscrowOverviewCardProps {
+  /** Optional escrow/contract ID to show with a copy action. */
+  contractId?: string;
+}
 
 /**
  * Mirrors EscrowDashboard "Total Escrows" (useEscrowsBySignerQuery, active + validateOnChain).
  */
-export function EscrowOverviewCard() {
+export function EscrowOverviewCard({ contractId }: EscrowOverviewCardProps = {}) {
   const { walletAddress } = useWalletContext();
   const signer = walletAddress ?? "";
 
@@ -45,6 +51,22 @@ export function EscrowOverviewCard() {
         <p className="text-3xl font-bold tabular-nums">{countDisplay}</p>
         <p className="text-xs text-muted-foreground mt-0.5">Total escrows</p>
       </div>
+
+      {contractId && (
+        <div className="mb-3 rounded-md border bg-muted/40 p-2">
+          <p className="text-xs text-muted-foreground">Contract ID</p>
+          <div className="flex items-start gap-1">
+            <p className="font-mono text-xs text-foreground break-all flex-1">
+              {contractId}
+            </p>
+            <CopyButton
+              value={contractId}
+              label="Copy contract ID"
+              className="shrink-0"
+            />
+          </div>
+        </div>
+      )}
 
       <p className="text-sm text-muted-foreground">
         Monitor escrows where you are approver, marker, or releaser.

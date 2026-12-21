@@ -8,6 +8,7 @@
  */
 
 import type { Request, Response } from 'express';
+import { z } from 'zod';
 
 export type HttpMethod = 'get' | 'post' | 'put' | 'patch' | 'delete' | 'options' | 'head';
 
@@ -55,13 +56,13 @@ const registry: RouteDefinition[] = [];
  * Register a route definition for inclusion in the generated OpenAPI document.
  * Re-registering the same method + path replaces the previous definition.
  *
- * Accepts extra, non-`RouteDefinition` properties (e.g. the pre-existing
- * `auth` / `request` shape some route files already use) without a type
- * error — `buildOpenApiDocument` only reads the fields it knows about, so
- * older call sites keep working as documentation even though they predate
- * this stricter shape.
+ * The parameter is strictly `RouteDefinition` (#882): ad-hoc fields such as
+ * `auth` or `request` are a compile error instead of being silently dropped
+ * from the generated document. Zod schemas may be used anywhere a JSON schema
+ * is expected (e.g. `requestBody.content['application/json'].schema`); they
+ * are converted to JSON Schema when the document is built.
  */
-export function registerRoute(definition: RouteDefinition & Record<string, unknown>): void {
+export function registerRoute(definition: RouteDefinition): void {
   const normalizedPath = normalizePath(definition.path);
   const method = definition.method.toLowerCase() as HttpMethod;
   const index = registry.findIndex(
@@ -74,6 +75,9 @@ export function registerRoute(definition: RouteDefinition & Record<string, unkno
     registry.push(entry);
   }
 }
+
+/** Alias of `registerRoute`, used by some route files. */
+export const registerOpenApiRoute = registerRoute;
 
 /** Clear all registered routes (useful in tests). */
 export function clearRegisteredRoutes(): void {
@@ -88,6 +92,39 @@ export function getRegisteredRoutes(): RouteDefinition[] {
 function normalizePath(path: string): string {
   if (!path.startsWith('/')) return `/${path}`;
   return path;
+}
+
+function isZodSchema(value: unknown): value is z.ZodType {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    '_zod' in value &&
+    typeof (value as { safeParse?: unknown }).safeParse === 'function'
+  );
+}
+
+/**
+ * Recursively replace any Zod schema embedded in a route definition with its
+ * JSON Schema (OpenAPI 3.0 dialect) equivalent.
+ */
+function toJsonSchemas(value: unknown): unknown {
+  if (isZodSchema(value)) {
+    const { $schema: _ignored, ...schema } = z.toJSONSchema(value, {
+      target: 'openapi-3.0',
+      io: 'input',
+      unrepresentable: 'any',
+    }) as Record<string, unknown>;
+    return schema;
+  }
+  if (Array.isArray(value)) {
+    return value.map(toJsonSchemas);
+  }
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, inner]) => [key, toJsonSchemas(inner)]),
+    );
+  }
+  return value;
 }
 
 function errorResponse(description: string, example?: Record<string, unknown>) {
@@ -111,6 +148,12 @@ function buildComponents() {
         bearerFormat: 'JWT',
         description:
           'Firebase ID token passed as `Authorization: Bearer <token>`. Required for authenticated routes.',
+      },
+      bearerAuth: {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+        description: 'Alias of `firebaseAuth`: Firebase ID token passed as `Authorization: Bearer <token>`.',
       },
       webhookSignature: {
         type: 'apiKey',
@@ -572,7 +615,7 @@ export function buildOpenApiDocument(options: OpenApiOptions = {}): Record<strin
       ...(route.requestBody ? { requestBody: route.requestBody } : {}),
       responses: route.responses ?? defaultResponses(Boolean(route.security?.length)),
     };
-    paths[path] = { ...(paths[path] ?? {}), [route.method]: operation };
+    paths[path] = { ...(paths[path] ?? {}), [route.method]: toJsonSchemas(operation) };
   }
 
   return {
@@ -648,84 +691,96 @@ registerRoute({
   path: '/api/changelog',
   summary: 'List changelog entries with pagination and filtering',
   tags: ['changelog'],
-  query: {
-    limit: {
-      type: 'number',
+  security: [{ firebaseAuth: [] }],
+  parameters: [
+    {
+      name: 'limit',
+      in: 'query',
       required: false,
-      default: 50,
-      minimum: 1,
-      maximum: 200,
       description: 'Maximum number of entries to return in a single page.',
+      schema: { type: 'number', default: 50, minimum: 1, maximum: 200 },
     },
-    cursor: {
-      type: 'string',
+    {
+      name: 'cursor',
+      in: 'query',
       required: false,
       description:
         'Opaque pagination cursor from a previous response (`pagination.nextCursor`). Omit to start from the most recent entry.',
+      schema: { type: 'string' },
     },
-    entity: {
-      type: 'string',
+    {
+      name: 'entity',
+      in: 'query',
       required: false,
       description: 'Filter entries by affected entity (e.g. `user`, `project`, `invoice`).',
+      schema: { type: 'string' },
     },
-    type: {
-      type: 'string',
+    {
+      name: 'type',
+      in: 'query',
       required: false,
       description: 'Filter entries by change type (e.g. `create`, `update`, `delete`).',
+      schema: { type: 'string' },
     },
-    from: {
-      type: 'string',
-      format: 'date-time',
+    {
+      name: 'from',
+      in: 'query',
       required: false,
       description: 'Only include entries created at or after this ISO 8601 timestamp.',
+      schema: { type: 'string', format: 'date-time' },
     },
-    to: {
-      type: 'string',
-      format: 'date-time',
+    {
+      name: 'to',
+      in: 'query',
       required: false,
       description: 'Only include entries created at or before this ISO 8601 timestamp.',
+      schema: { type: 'string', format: 'date-time' },
     },
-  },
+  ],
   responses: {
     200: {
       description: 'A page of changelog entries.',
-      schema: {
-        type: 'object',
-        required: ['entries', 'pagination'],
-        properties: {
-          entries: {
-            type: 'array',
-            items: {
-              type: 'object',
-              required: ['id', 'entity', 'entityId', 'type', 'createdAt'],
-              properties: {
-                id: { type: 'string' },
-                entity: { type: 'string' },
-                entityId: { type: 'string' },
-                type: { type: 'string' },
-                actorId: { type: 'string', nullable: true },
-                createdAt: { type: 'string', format: 'date-time' },
-                metadata: { type: 'object' },
-              },
-            },
-          },
-          pagination: {
+      content: {
+        'application/json': {
+          schema: {
             type: 'object',
-            required: ['limit', 'nextCursor', 'hasMore'],
+            required: ['entries', 'pagination'],
             properties: {
-              limit: {
-                type: 'number',
-                description: 'Effective limit applied to this response.',
+              entries: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['id', 'entity', 'entityId', 'type', 'createdAt'],
+                  properties: {
+                    id: { type: 'string' },
+                    entity: { type: 'string' },
+                    entityId: { type: 'string' },
+                    type: { type: 'string' },
+                    actorId: { type: 'string', nullable: true },
+                    createdAt: { type: 'string', format: 'date-time' },
+                    metadata: { type: 'object' },
+                  },
+                },
               },
-              nextCursor: {
-                type: 'string',
-                nullable: true,
-                description:
-                  'Cursor for the next page, or `null` when there are no further pages.',
-              },
-              hasMore: {
-                type: 'boolean',
-                description: 'Whether at least one more entry exists after this page.',
+              pagination: {
+                type: 'object',
+                required: ['limit', 'nextCursor', 'hasMore'],
+                properties: {
+                  limit: {
+                    type: 'number',
+                    description: 'Effective limit applied to this response.',
+                  },
+                  nextCursor: {
+                    type: 'string',
+                    nullable: true,
+                    description:
+                      'Cursor for the next page, or `null` when there are no further pages.',
+                  },
+                  hasMore: {
+                    type: 'boolean',
+                    description: 'Whether at least one more entry exists after this page.',
+                  },
+                },
               },
             },
           },

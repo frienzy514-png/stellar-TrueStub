@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { CheckCircle, Calendar, MapPin, Users, DollarSign, Copy, AlertTriangle } from "lucide-react"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 
 interface PurchaseConfirmationProps {
   purchaseId: string
@@ -53,6 +54,16 @@ const PurchaseConfirmation: React.FC<PurchaseConfirmationProps> = ({
   const [isConfirmingRefund, setIsConfirmingRefund] = React.useState(false)
   const [isSubmittingRefund, setIsSubmittingRefund] = React.useState(false)
 
+  // Announce the completed purchase once per booking. The toast id keeps
+  // repeated effects (e.g. React StrictMode double-invocation) from stacking
+  // duplicate success messages.
+  React.useEffect(() => {
+    toast.success(`Booking confirmed for ${eventName}`, {
+      id: `purchase-success-${purchaseId}`,
+      description: `Your ${guestCount} guest${guestCount === 1 ? "" : "s"} booking is secured in TrueStub escrow. Next: view your booking details to track the transfer.`
+    })
+  }, [purchaseId, eventName, guestCount])
+
   const handleViewBooking = () => {
     if (onViewBooking) {
       onViewBooking()
@@ -88,6 +99,17 @@ const PurchaseConfirmation: React.FC<PurchaseConfirmationProps> = ({
         amount: refundAmount as number,
         asset: refundAsset as string,
         destination: refundDestination as string
+      })
+      toast.success("Refund claim submitted", {
+        description: `${(refundAmount as number).toFixed(2)} ${refundAsset} will be returned to ${refundDestination}.`
+      })
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "An unexpected error occurred while submitting the refund claim"
+      toast.error("Refund claim failed", {
+        description: `${errorMessage}. Your booking is still secured in escrow.`
       })
     } finally {
       setIsSubmittingRefund(false)

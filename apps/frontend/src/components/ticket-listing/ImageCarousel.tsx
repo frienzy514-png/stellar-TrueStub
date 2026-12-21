@@ -25,10 +25,12 @@ export default function ImageCarousel({
   const [isLoading, setIsLoading] = useState(true);
 
   const goToPrevious = useCallback(() => {
+    if (!images.length) return;
     onIndexChange((currentIndex - 1 + images.length) % images.length);
   }, [currentIndex, images.length, onIndexChange]);
 
   const goToNext = useCallback(() => {
+    if (!images.length) return;
     onIndexChange((currentIndex + 1) % images.length);
   }, [currentIndex, images.length, onIndexChange]);
 
@@ -52,22 +54,35 @@ export default function ImageCarousel({
     }
   };
 
-  // Keyboard navigation
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') {
-        goToPrevious();
-      } else if (e.key === 'ArrowRight') {
-        goToNext();
-      }
-    };
+  // Keyboard navigation is scoped to the carousel so arrow keys do not hijack
+  // the rest of the page.
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (images.length <= 1) return;
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [goToNext, goToPrevious]);
+    switch (e.key) {
+      case 'ArrowLeft':
+        e.preventDefault();
+        goToPrevious();
+        break;
+      case 'ArrowRight':
+        e.preventDefault();
+        goToNext();
+        break;
+      case 'Home':
+        e.preventDefault();
+        onIndexChange(0);
+        break;
+      case 'End':
+        e.preventDefault();
+        onIndexChange(images.length - 1);
+        break;
+    }
+  };
 
   // Preload next and previous images
   useEffect(() => {
+    if (images.length <= 1) return;
+
     const preloadImages = [
       images[(currentIndex - 1 + images.length) % images.length],
       images[(currentIndex + 1) % images.length],
@@ -81,15 +96,33 @@ export default function ImageCarousel({
 
   if (!images.length) return null;
 
+  const safeIndex = Math.min(Math.max(currentIndex, 0), images.length - 1);
+
   return (
-    <div 
-      className={cn("relative w-full h-full overflow-hidden rounded-lg", className)}
+    <div
+      className={cn(
+        "relative w-full h-full overflow-hidden rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        className,
+      )}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onKeyDown={handleKeyDown}
       role="region"
+      aria-roledescription="carousel"
       aria-label="Image carousel"
+      tabIndex={0}
     >
+      {/* Screen reader announcement for the active slide */}
+      <div
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {`Image ${safeIndex + 1} of ${images.length}: Room view ${safeIndex + 1}`}
+      </div>
+
       {/* Loading indicator */}
       {isLoading && (
         <div className="absolute inset-0 flex items-center justify-center bg-gray-100">
@@ -99,16 +132,16 @@ export default function ImageCarousel({
 
       {/* Main image */}
       <Image
-        src={images[currentIndex]}
-        alt={`Room view ${currentIndex + 1}`}
+        src={images[safeIndex]}
+        alt={`Room view ${safeIndex + 1}`}
         fill
         className={cn(
           "object-cover transition-opacity duration-300",
           isLoading ? 'opacity-0' : 'opacity-100',
           imageClassName
         )}
-        priority={currentIndex === 0}
-        onLoadingComplete={() => setIsLoading(false)}
+        priority={safeIndex === 0}
+        onLoad={() => setIsLoading(false)}
         sizes="(max-width: 768px) 100vw, 50vw"
       />
 
@@ -116,26 +149,31 @@ export default function ImageCarousel({
       {images.length > 1 && (
         <>
           <button
+            type="button"
             onClick={goToPrevious}
-            className="absolute left-2 top-1/2 -translate-y-1/2 bg-black/50 text-white p-2 rounded-full hover:bg-black/70 focus:outline-none focus:ring-2 focus:ring-white/50 transition-all"
+            className="absolute left-2 top-1/2 -translate-y-1/2 bg-black/50 text-white p-2 rounded-full hover:bg-black/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 transition-all"
             aria-label="Previous image"
           >
-            <ChevronLeft className="w-6 h-6" />
+            <ChevronLeft className="w-6 h-6" aria-hidden="true" />
           </button>
           <button
+            type="button"
             onClick={goToNext}
-            className="absolute right-2 top-1/2 -translate-y-1/2 bg-black/50 text-white p-2 rounded-full hover:bg-black/70 focus:outline-none focus:ring-2 focus:ring-white/50 transition-all"
+            className="absolute right-2 top-1/2 -translate-y-1/2 bg-black/50 text-white p-2 rounded-full hover:bg-black/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 transition-all"
             aria-label="Next image"
           >
-            <ChevronRight className="w-6 h-6" />
+            <ChevronRight className="w-6 h-6" aria-hidden="true" />
           </button>
         </>
       )}
 
-      {/* Image counter */}
+      {/* Image counter (visual only; slide changes are announced above) */}
       {images.length > 1 && (
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/50 text-white text-sm px-3 py-1 rounded-full">
-          {currentIndex + 1} / {images.length}
+        <div
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/50 text-white text-sm px-3 py-1 rounded-full"
+          aria-hidden="true"
+        >
+          {safeIndex + 1} / {images.length}
         </div>
       )}
     </div>
