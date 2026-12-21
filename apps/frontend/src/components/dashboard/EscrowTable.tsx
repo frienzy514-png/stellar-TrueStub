@@ -337,15 +337,9 @@ export function EscrowTable({ escrows, userRole, isLoading = false }: EscrowTabl
                         </DropdownMenuItem>
                         {escrow.status === 'completed' && (
                           <DropdownMenuItem className="cursor-pointer">
-                            <FileText className="h-4 w-4 mr-2" />
-                            {t('common.view')}
+                            <CheckCircle2 className="h-4 w-4 mr-2 text-green-500" />
+                            {t('dashboard.statusCompleted')}
                           </DropdownMenuItem>
-                          {escrow.status === 'completed' && (
-                            <DropdownMenuItem className="cursor-pointer">
-                              <CheckCircle2 className="h-4 w-4 mr-2 text-green-500" />
-                              {t('dashboard.statusCompleted')}
-                            </DropdownMenuItem>
-                          </>
                         )}
                       </DropdownMenuContent>
                     </DropdownMenu>

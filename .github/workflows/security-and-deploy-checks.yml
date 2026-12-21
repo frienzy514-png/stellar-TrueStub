@@ -22,9 +22,12 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Enable Corepack
+        run: corepack enable
+
       - name: Install backend dependencies
         working-directory: apps/backend
-        run: yarn install --frozen-lockfile
+        run: yarn install --immutable
 
       - name: Start backend in production mode
         working-directory: apps/backend
@@ -133,9 +136,12 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Enable Corepack
+        run: corepack enable
+
       - name: Install frontend dependencies
         working-directory: apps/frontend
-        run: yarn install --frozen-lockfile
+        run: yarn install --immutable
 
       - name: Build frontend
         working-directory: apps/frontend
@@ -190,7 +196,7 @@ jobs:
 
       - name: Build backend Docker image
         run: |
-          docker build -t backend-smoke-test:ci -f apps/backend/Dockerfile apps/backend
+          docker build -t backend-smoke-test:ci -f apps/backend/Dockerfile .
 
       - name: Run backend container
         run: |
