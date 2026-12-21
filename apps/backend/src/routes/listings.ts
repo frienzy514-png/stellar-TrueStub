@@ -202,24 +202,8 @@ registerRoute({
 // #406 — escrow states that lock a listing's price/terms. Once a buyer has
 // committed funds (or the escrow has completed), the seller must not be able
 // to retroactively change the terms the buyer agreed to.
-const LOCKING_ESCROW_STATUSES = ["active", "in_progress", "funded", "completed"];
-
 async function findLockingEscrow(listingId: string) {
-  const escrowService = (await import("../services/escrow.service")) as {
-    escrowService?: { findByListingId?: (id: string) => Promise<unknown> | unknown };
-  };
-  const service = escrowService.escrowService;
-  if (!service?.findByListingId) {
-    return null;
-  }
-  const escrows = await service.findByListingId(listingId);
-  const list = Array.isArray(escrows) ? escrows : escrows ? [escrows] : [];
-  return (
-    list.find((escrow) => {
-      const status = (escrow as { status?: string } | null)?.status;
-      return typeof status === "string" && LOCKING_ESCROW_STATUSES.includes(status);
-    }) ?? null
-  );
+  return HasuraService.findLockingEscrowForListing(listingId);
 }
 
 // #189 — price change / about-to-sell notifies watchers of the listing.
@@ -287,6 +271,13 @@ listingsRouter.delete("/:id", async (req, res, next) => {
   }
 
   try {
+    const lockingEscrow = await findLockingEscrow(String(parsedId.data));
+    if (lockingEscrow) {
+      return res.status(409).json({
+        error: "This listing cannot be deleted while an escrow references it.",
+        code: "LISTING_ESCROW_LOCKED",
+      });
+    }
     const deleted = await HasuraService.deleteTicketListing(parsedId.data, user.uid);
     if (!deleted) {
       return res.status(404).json({ error: "Listing not found" });
