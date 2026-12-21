@@ -4,17 +4,17 @@ import { use } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { EscrowOverviewCard } from "@/components/escrow/EscrowOverviewCard";
-import { EscrowStatusBadge } from "@/components/dashboard/EscrowStatusBadge";
+import { EscrowStatusBadge } from "@/components/escrow/EscrowStatusBadge";
 import { InvoiceHeader } from "@/components/escrow/InvoiceHeader";
 import { ProcessStepper } from "@/components/escrow/ProcessStepper";
 import { EscrowPartyInfo } from "@/components/escrow/views/EscrowPartyInfo";
 import { MilestoneProgress } from "@/components/dashboard/milestone-progress";
+import { getMockEscrowDetail } from "@/components/escrow/mocks/escrowDetail.mock";
 import { formatEscrowAmount } from "@/lib/formatEscrowAmount";
 import { RatingReviewModal } from "@/components/ratings/RatingReviewModal";
 import { RaiseDisputeModal } from "@/components/dispute/RaiseDisputeModal";
 import { DisputeArbitrationCard } from "@/components/dispute/DisputeArbitrationCard";
-import { useEscrowStatus } from "@/components/escrow/hook/useEscrowStatus";
-import { useWallet } from "@/components/auth/wallet/hooks/wallet.hook";
+import { isFeatureEnabled } from "@/lib/featureFlags";
 import type { Milestone } from "@/components/dashboard/RoleEscrowDashboard";
 import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
@@ -46,112 +46,20 @@ export default function EscrowDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { id } = use(params);
-  const router = useRouter();
-  const { address } = useWallet();
-
-  const {
-    data: escrow,
-    isLoading,
-    isError,
-  } = useEscrowStatus({
-    contractId: id,
-    signer: address ?? "",
-    enabled: !!address && !!id,
-    validateOnChain: false,
-  });
-
-  if (isLoading || (!address && !escrow)) {
-    return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div
-          role="status"
-          aria-label="Loading escrow"
-          className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary dark:border-white"
-        />
-      </div>
-    );
-  }
-
-  if (isError) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
-        <p className="text-red-500 dark:text-red-400">
-          Failed to load escrow details. Please try again.
-        </p>
-        <Button variant="outline" onClick={() => router.refresh()}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
-
-  if (!escrow) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
-        <p className="text-gray-500 dark:text-slate-400">Escrow not found.</p>
-        <Link
-          href="/dashboard/escrow"
-          className="text-blue-600 dark:text-blue-400 hover:underline"
-        >
-          Back to My Escrows
-        </Link>
-      </div>
-    );
-  }
-
-  // Normalise fields from the Trustless Work indexer response
-  const escrowAny = escrow as any;
-  const contractId: string = escrowAny.contractId ?? id;
-  const rawStatus: string = escrowAny.status ?? "unknown";
-  const amount: number = Number(escrowAny.balance ?? escrowAny.amount ?? 0);
-  const currency: string = escrowAny.tokenSymbol ?? escrowAny.currency ?? "USDC";
+  const { id } = await params;
+  const mockDetail = getMockEscrowDetail(id);
+  const amount = 4000;
+  const currency = "USDC";
   const formattedAmount = formatEscrowAmount(amount, currency);
-
-  const invoiceNumber: string =
-    escrowAny.engagementId ?? escrowAny.invoiceNumber ?? contractId;
-  const subject: string =
-    escrowAny.title ??
-    escrowAny.description ??
-    escrowAny.subject ??
-    "Escrow";
-  const issued: string = escrowAny.createdAt
-    ? new Date(escrowAny.createdAt).toLocaleDateString("en-US", {
-        year: "numeric",
-        month: "long",
-        day: "numeric",
-      })
-    : "—";
-  const dueDate: string = escrowAny.dueDate ?? "—";
-  const billingDetails: string = escrowAny.description ?? subject;
-
-  const milestones = normalizeMilestones(escrowAny.milestones ?? []);
-
-  // Party info — supply all fields required by StubEscrowTenant / StubEscrowBeneficiary
-  // so EscrowPartyInfo never receives an incomplete shape.
-  const tenant: import("@/components/escrow/views/types").StubEscrowTenant =
-    escrowAny.tenant ?? {
-      name: escrowAny.approver ?? "—",
-      wallet: escrowAny.approver ?? "",
-      email: "",
-      rentalDate: "—",
-      depositAmount: formattedAmount,
-    };
-  const owner: import("@/components/escrow/views/types").StubEscrowParty =
-    escrowAny.owner ?? {
-      name: escrowAny.disputeResolver ?? "—",
-      wallet: escrowAny.disputeResolver ?? "",
-      email: "",
-    };
-  const beneficiary: import("@/components/escrow/views/types").StubEscrowBeneficiary =
-    escrowAny.beneficiary ?? {
-      name: escrowAny.serviceProvider ?? "—",
-      wallet: escrowAny.serviceProvider ?? "",
-      email: "",
-      releasedDate: "—",
-      depositAmount: formattedAmount,
-      phone: "",
-    };
+  const escrow = {
+    ...mockDetail,
+    status: "FUNDED" as const,
+    amount,
+    currency,
+    subtotal: formattedAmount,
+    discount: formatEscrowAmount(0, currency),
+    total: formattedAmount,
+  };
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
@@ -166,6 +74,16 @@ export default function EscrowDetailPage({
       </div>
 
       <InvoiceHeader invoiceNumber={invoiceNumber} status={rawStatus as any} />
+
+      {isFeatureEnabled("ESCROW_RECEIPTS") &&
+        (["RELEASED", "COMPLETED"] as string[]).includes(escrow.status) && (
+          <Link
+            href={`/dashboard/escrow/${encodeURIComponent(id)}/receipt`}
+            className="inline-block text-sm text-blue-600 underline"
+          >
+            View printable receipt
+          </Link>
+        )}
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6">
         <div className="space-y-6">

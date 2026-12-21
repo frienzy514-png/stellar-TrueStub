@@ -1,7 +1,16 @@
 /**
  * Ticket Purchase Escrow Interfaces
- * Types for ticket purchase escrow integration with Trustless Work
+ * Types for ticket purchase escrow integration with Trustless Work.
+ *
+ * Generic Trustless Work shapes (roles, trustline, contract payload) are
+ * defined once in `escrow.interface.ts`; this file only adds the
+ * ticket-purchase-specific wrappers (purchase/event/listing data, form state,
+ * metadata and component props) on top of them.
  */
+
+import type { EscrowRoles, EscrowTrustline } from './escrow.interface';
+
+export type { EscrowRoles } from './escrow.interface';
 
 export type EscrowType = 'single_release' | 'multi_release';
 
@@ -11,6 +20,8 @@ export interface TicketPurchaseData {
   eventId: string;
   totalAmount: number;
   currency: string;
+  /** Number of ticket units this purchase covers (must be <= listing's available ticketQuantity) */
+  quantity: number;
   transferDate: string;
   eventDate: string;
   guestEmail: string;
@@ -37,6 +48,12 @@ export interface TicketListingData {
   seatSection: string;
   listingPrice: number;
   ticketQuantity: number;
+  /** Price for a single ticket unit */
+  pricePerUnit: number;
+  /** Whether a buyer may purchase fewer than ticketQuantity units */
+  allowPartialPurchase: boolean;
+  /** Optional flat price for buying the full bundle (ticketQuantity units) at a discount. Falls back to ticketQuantity * pricePerUnit when omitted. */
+  bundlePrice?: number;
   amenities?: string[];
   imageUrl?: string;
 }
@@ -55,15 +72,6 @@ export interface EscrowMilestone {
 export interface EscrowAsset {
   code: string;
   issuer?: string;
-}
-
-export interface EscrowRoles {
-  approver: string;
-  serviceProvider: string;
-  platformAddress: string;
-  releaseSigner: string;
-  disputeResolver: string;
-  receiver: string;
 }
 
 export interface EscrowMetadata {
@@ -88,10 +96,7 @@ export interface EscrowFormData {
   amount: number | string;
   platformFee: number | string;
   roles: EscrowRoles;
-  trustline: {
-    address: string;
-    decimals: number;
-  };
+  trustline: Pick<EscrowTrustline, 'address' | 'decimals'>;
   milestones: Array<{
     description: string;
     amount?: string;

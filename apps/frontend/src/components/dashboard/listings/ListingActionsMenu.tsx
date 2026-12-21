@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { MoreHorizontal, Pencil, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
+import { auth } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -21,19 +22,48 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
+const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:4000";
+
 interface ListingActionsMenuProps {
   listingId: number;
-  onDeleteConfirmed: (id: number) => void;
+  onDeleteConfirmed?: (id: number) => void;
 }
 
 export function ListingActionsMenu({ listingId, onDeleteConfirmed }: ListingActionsMenuProps) {
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
-  const handleConfirmDelete = () => {
-    // TODO: replace with DELETE /api/listings/:id or GraphQL mutation
-    toast.success(`Listing ${listingId} deleted (stub)`);
-    onDeleteConfirmed(listingId);
-    setDeleteOpen(false);
+  const handleConfirmDelete = async () => {
+    setIsDeleting(true);
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) {
+        toast.error("Please sign in again before deleting this listing.");
+        return;
+      }
+
+      const response = await fetch(`${BACKEND_URL}/api/listings/${listingId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as
+          | { error?: string | { message?: string } }
+          | null;
+        const error = body?.error;
+        const message = typeof error === "string" ? error : error?.message;
+        toast.error(message || "Listing could not be deleted.");
+        return;
+      }
+
+      toast.success(`Listing ${listingId} deleted`);
+      onDeleteConfirmed?.(listingId);
+      setDeleteOpen(false);
+    } catch {
+      toast.error("Failed to delete listing. Please try again.");
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
@@ -81,8 +111,13 @@ export function ListingActionsMenu({ listingId, onDeleteConfirmed }: ListingActi
             <Button type="button" variant="outline" onClick={() => setDeleteOpen(false)}>
               Cancel
             </Button>
-            <Button type="button" variant="destructive" onClick={handleConfirmDelete}>
-              Delete
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleConfirmDelete}
+              disabled={isDeleting}
+            >
+              {isDeleting ? "Deleting..." : "Delete"}
             </Button>
           </DialogFooter>
         </DialogContent>

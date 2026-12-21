@@ -1,6 +1,6 @@
 "use client";
 
-import { EscrowStatusBadge } from "@/components/dashboard/EscrowStatusBadge";
+import { EscrowStatusBadge } from "@/components/escrow/EscrowStatusBadge";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -13,8 +13,33 @@ import {
 import { PlusIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useEscrowsBySignerQuery } from "@/components/tw-blocks/tanstack/useEscrowsBySignerQuery";
-import { useWallet } from "@/components/auth/wallet/hooks/wallet.hook";
+
+const STUB_ESCROWS = [
+  {
+    id: "abc-123",
+    event: "Coldplay Live — West Floor",
+    amount: 4000,
+    status: "PENDING" as const,
+    createdAt: "2025-01-20",
+  },
+  {
+    id: "def-456",
+    event: "Costa Rica vs Mexico — East Stand",
+    amount: 2500,
+    status: "ACTIVE" as const,
+    createdAt: "2025-01-15",
+  },
+  {
+    id: "ghi-789",
+    event: "Hamilton — Orchestra",
+    amount: 6000,
+    status: "COMPLETED" as const,
+    createdAt: "2025-01-10",
+  },
+];
+
+/** Supported escrow creation entry point (see #495 / #535). */
+const NEW_ESCROW_ROUTE = "/dashboard/event/create-escrow";
 
 const FILTER_TABS = [
   "All",
@@ -50,7 +75,7 @@ export default function EscrowPage() {
 
   // #495 — navigate to the supported creation flow instead of console.log
   const handleNewEscrow = () => {
-    router.push("/dashboard/event/create-escrow");
+    router.push(NEW_ESCROW_ROUTE);
   };
 
   const formatCurrency = (amount: number) => {
@@ -136,7 +161,7 @@ export default function EscrowPage() {
             <TableHeader>
               <TableRow className="bg-gray-50 dark:bg-slate-700 border-b border-gray-200 dark:border-slate-700">
                 <TableHead className="w-[100px] min-w-[100px] text-gray-600 dark:text-gray-300 font-semibold">ID</TableHead>
-                <TableHead className="min-w-[200px] text-gray-600 dark:text-gray-300 font-semibold">Title</TableHead>
+                <TableHead className="min-w-[200px] text-gray-600 dark:text-gray-300 font-semibold">Event</TableHead>
                 <TableHead className="w-[120px] min-w-[120px] text-gray-600 dark:text-gray-300 font-semibold">
                   Amount
                 </TableHead>
@@ -159,45 +184,34 @@ export default function EscrowPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredEscrows.map((escrow) => {
-                  const escrowId = (escrow as any).contractId ?? (escrow as any).id ?? "";
-                  const title =
-                    (escrow as any).title ??
-                    (escrow as any).metadata?.eventName ??
-                    escrowId;
-                  const amount = Number((escrow as any).balance ?? (escrow as any).amount ?? 0);
-                  const status: string =
-                    (escrow as any).status ?? "unknown";
-
-                  return (
-                    <TableRow key={escrowId} className="overflow-scroll border-b border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-gray-50 dark:hover:bg-slate-700/50">
-                      <TableCell className="font-mono text-sm text-gray-500 dark:text-gray-400">
-                        {escrowId.slice(0, 8)}...
-                      </TableCell>
-                      <TableCell className="font-medium min-w-[200px] text-gray-900 dark:text-white">
-                        <div className="truncate" title={title}>
-                          {title}
-                        </div>
-                      </TableCell>
-                      <TableCell className="font-medium min-w-[120px] text-gray-900 dark:text-white">
-                        {formatCurrency(amount)}
-                      </TableCell>
-                      <TableCell className="min-w-[120px]">
-                        <EscrowStatusBadge status={status as any} />
-                      </TableCell>
-                      <TableCell className="text-right min-w-[100px]">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleViewEscrow(escrowId)}
-                          className="whitespace-nowrap bg-white border-gray-300 dark:bg-slate-700 dark:border-slate-600 dark:text-slate-300"
-                        >
-                          View
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
+                filteredEscrows.map((escrow) => (
+                  <TableRow key={escrow.id} className="overflow-scroll border-b border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-gray-50 dark:hover:bg-slate-700/50">
+                    <TableCell className="font-mono text-sm text-gray-500 dark:text-gray-400">
+                      {escrow.id.slice(0, 8)}...
+                    </TableCell>
+                    <TableCell className="font-medium min-w-[200px] text-gray-900 dark:text-white">
+                      <div className="truncate" title={escrow.event}>
+                        {escrow.event}
+                      </div>
+                    </TableCell>
+                    <TableCell className="font-medium min-w-[120px] text-gray-900 dark:text-white">
+                      {formatCurrency(escrow.amount)}
+                    </TableCell>
+                    <TableCell className="min-w-[120px]">
+                      <EscrowStatusBadge status={escrow.status} />
+                    </TableCell>
+                    <TableCell className="text-right min-w-[100px]">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleViewEscrow(escrow.id)}
+                        className="whitespace-nowrap bg-white border-gray-300 dark:bg-slate-700 dark:border-slate-600 dark:text-slate-300"
+                      >
+                        View
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))
               )}
             </TableBody>
           </Table>

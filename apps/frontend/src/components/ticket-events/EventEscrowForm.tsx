@@ -10,6 +10,7 @@ import {
   EscrowType,
 } from "@/interfaces/ticket-purchase-escrow.interface";
 import { useTicketPurchaseEscrow } from "@/hooks/useTicketPurchaseEscrow";
+import { formatDateSafe, formatCurrency } from "@/utils/format";
 
 // UI Components
 import {
@@ -46,21 +47,6 @@ export interface EventTicketEscrowProps {
   escrowType: EscrowType;
   onEscrowCreated: (escrow: EscrowResponse) => void;
   onCancel?: () => void;
-}
-
-/**
- * Custom validation function for event booking escrows
- */
-function validateHotelBooking(data: Record<string, unknown>): { 
-  error?: string; 
-  success?: boolean 
-} {
-  if (!data?.amount || Number(data.amount) <= 0) {
-    return { error: "Amount must be greater than 0" };
-  }
-
-  // Additional event-specific validations can be added here
-  return { success: true };
 }
 
 /**
@@ -105,6 +91,13 @@ function BookingSummary({
   const nights = Math.ceil(
     (eventDate.getTime() - transferDate.getTime()) / (1000 * 60 * 60 * 24)
   );
+  const hasValidNights = Number.isFinite(nights) && nights > 0;
+  const checkInLabel = formatDateSafe(booking.transferDate);
+  const checkOutLabel = formatDateSafe(booking.eventDate);
+  const amountLabel = formatCurrency(
+    booking.totalAmount,
+    booking.currency || "USDC"
+  );
 
   return (
     <div className="rounded-lg bg-slate-50 p-4 dark:bg-slate-800/50">
@@ -118,21 +111,23 @@ function BookingSummary({
       <div className="grid grid-cols-2 gap-3 text-sm">
         <div>
           <span className="text-slate-500">Check-in</span>
-          <p className="font-medium">{transferDate.toLocaleDateString()}</p>
+          <p className="font-medium">{checkInLabel}</p>
         </div>
         <div>
           <span className="text-slate-500">Check-out</span>
-          <p className="font-medium">{eventDate.toLocaleDateString()}</p>
+          <p className="font-medium">{checkOutLabel}</p>
         </div>
         <div>
           <span className="text-slate-500">Duration</span>
-          <p className="font-medium">{nights} night{nights > 1 ? "s" : ""}</p>
+          <p className="font-medium">
+            {hasValidNights
+              ? `${nights} night${nights > 1 ? "s" : ""}`
+              : "—"}
+          </p>
         </div>
         <div>
           <span className="text-slate-500">Amount</span>
-          <p className="font-semibold text-emerald-600">
-            {booking.totalAmount.toFixed(2)} {booking.currency || "USDC"}
-          </p>
+          <p className="font-semibold text-emerald-600">{amountLabel}</p>
         </div>
       </div>
 
@@ -267,7 +262,7 @@ export function EventEscrowForm({
                   <p className="text-sm font-medium">{milestone.description}</p>
                   {milestone.dueDate && (
                     <p className="text-xs text-slate-500">
-                      {new Date(milestone.dueDate).toLocaleDateString()}
+                      {formatDateSafe(milestone.dueDate)}
                     </p>
                   )}
                 </div>
