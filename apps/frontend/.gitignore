@@ -1,6 +1,10 @@
 # GraphQL Codegen output
 src/graphql/generated/
 
+# test snapshots
+**/__snapshots__/
+*.snap
+
 # testing
 /coverage
 
