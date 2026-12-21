@@ -29,6 +29,8 @@ export const envSchema = z.object({
 
   // Roadmap variables for upcoming route migrations (optional until routes land)
   TRUSTLESS_WORK_WEBHOOK_SECRET: z.string().min(1).optional(),
+  // Secondary secret accepted during zero-downtime webhook secret rotation.
+  TRUSTLESS_WORK_WEBHOOK_SECRET_SECONDARY: z.string().min(1).optional(),
   // Optional comma-separated IPs/CIDRs allowed to call /webhooks/escrow-status
   // (#532). Defense-in-depth only — HMAC is always enforced. Unset = no IP check.
   TRUSTLESS_WORK_WEBHOOK_ALLOWED_IPS: z
