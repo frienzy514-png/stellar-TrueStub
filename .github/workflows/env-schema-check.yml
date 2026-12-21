@@ -1,17 +1,25 @@
 name: Env Schema Check
 
+# Fails the build when backend code reads an `env.X` that `envSchema` does not
+# declare (#526), and when a validated key is undocumented (#782).
+#
+# #890: the script itself works — on 973744b it exits 1 and lists
+# `env.BODY_SIZE_LIMIT`, `env.WEBHOOK_SECRET` and
+# `env.TRUSTLESS_WORK_WEBHOOK_SECRET_SECONDARY` — but those reads still reached
+# `main` because this check was not required and PRs were merged with it red.
+# Two changes make it enforceable:
+#   - no `paths` filter: a REQUIRED check that is skipped by a path filter
+#     never reports and blocks every unrelated PR, so the filter made it
+#     impossible to require. The job needs no install and runs in seconds.
+#   - the undeclared-read check and the docs-sync check are separate steps, so
+#     a doc gap cannot hide a real undefined-at-runtime read in the same red X.
+# It must be listed as a required status check on `main`; see
+# docs/branch-protection.md.
+
 on:
   pull_request:
-    paths:
-      - "apps/backend/src/**"
-      - "scripts/check-env-schema-usage.mjs"
-      - ".github/workflows/env-schema-check.yml"
   push:
     branches: [main]
-    paths:
-      - "apps/backend/src/**"
-      - "scripts/check-env-schema-usage.mjs"
-      - ".github/workflows/env-schema-check.yml"
 
 permissions:
   contents: read
@@ -20,6 +28,7 @@ jobs:
   env-schema-check:
     name: Every env.X read exists in envSchema (#526)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -29,6 +38,14 @@ jobs:
         with:
           node-version: 20
 
+      # Pins detection of the exact read shapes from #890 (node:test, no deps).
+      - name: Self-test the env schema checker
+        run: node --test scripts/check-env-schema-usage.test.mjs
+
       # Static check over the TypeScript sources: no dependency install needed.
       - name: Cross-check env.X usage against envSchema
+        run: node scripts/check-env-schema-usage.mjs --no-docs
+
+      - name: Check every envSchema key is documented
+        if: ${{ !cancelled() }}
         run: node scripts/check-env-schema-usage.mjs
