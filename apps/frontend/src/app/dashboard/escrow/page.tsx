@@ -13,30 +13,8 @@ import {
 import { PlusIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-
-const STUB_ESCROWS = [
-  {
-    id: "abc-123",
-    property: "La sabana apartment",
-    amount: 4000,
-    status: "PENDING" as const,
-    createdAt: "2025-01-20",
-  },
-  {
-    id: "def-456",
-    property: "Casa verde downtown",
-    amount: 2500,
-    status: "ACTIVE" as const,
-    createdAt: "2025-01-15",
-  },
-  {
-    id: "ghi-789",
-    property: "Playa escazú suite",
-    amount: 6000,
-    status: "COMPLETED" as const,
-    createdAt: "2025-01-10",
-  },
-];
+import { useEscrowsBySignerQuery } from "@/components/tw-blocks/tanstack/useEscrowsBySignerQuery";
+import { useWallet } from "@/components/auth/wallet/hooks/wallet.hook";
 
 const FILTER_TABS = [
   "All",
@@ -46,18 +24,33 @@ const FILTER_TABS = [
   "Disputed",
 ] as const;
 
+/** Map display filter tab labels to Trustless Work status strings. */
+const FILTER_STATUS_MAP: Record<string, string[]> = {
+  Pending: ["pending"],
+  Active: ["funded", "transfer_confirmed", "transfer_finalized"],
+  Completed: ["completed"],
+  Disputed: ["disputed"],
+};
+
 export default function EscrowPage() {
   const router = useRouter();
+  const { address } = useWallet();
   const [activeFilter, setActiveFilter] =
     useState<(typeof FILTER_TABS)[number]>("All");
+
+  const { data: escrows = [], isLoading, isError } = useEscrowsBySignerQuery({
+    signer: address ?? "",
+    enabled: !!address,
+    validateOnChain: false,
+  });
 
   const handleViewEscrow = (id: string) => {
     router.push(`/dashboard/escrow/${id}`);
   };
 
+  // #495 — navigate to the supported creation flow instead of console.log
   const handleNewEscrow = () => {
-    // TODO: Navigate to new escrow creation page
-    console.log("Navigate to new escrow creation");
+    router.push("/dashboard/event/create-escrow");
   };
 
   const formatCurrency = (amount: number) => {
@@ -67,10 +60,36 @@ export default function EscrowPage() {
     }).format(amount);
   };
 
-  const filteredEscrows = STUB_ESCROWS.filter((escrow) => {
+  const filteredEscrows = escrows.filter((escrow) => {
     if (activeFilter === "All") return true;
-    return escrow.status.toUpperCase() === activeFilter.toUpperCase();
+    const allowed = FILTER_STATUS_MAP[activeFilter] ?? [];
+    return allowed.includes((escrow.status as string).toLowerCase());
   });
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-[40vh]">
+        <div
+          role="status"
+          aria-label="Loading escrows"
+          className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-primary dark:border-white"
+        />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[40vh] gap-4">
+        <p className="text-red-500 dark:text-red-400">
+          Failed to load your escrows. Please try again.
+        </p>
+        <Button variant="outline" onClick={() => router.refresh()}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 w-full">
@@ -117,7 +136,7 @@ export default function EscrowPage() {
             <TableHeader>
               <TableRow className="bg-gray-50 dark:bg-slate-700 border-b border-gray-200 dark:border-slate-700">
                 <TableHead className="w-[100px] min-w-[100px] text-gray-600 dark:text-gray-300 font-semibold">ID</TableHead>
-                <TableHead className="min-w-[200px] text-gray-600 dark:text-gray-300 font-semibold">Property</TableHead>
+                <TableHead className="min-w-[200px] text-gray-600 dark:text-gray-300 font-semibold">Title</TableHead>
                 <TableHead className="w-[120px] min-w-[120px] text-gray-600 dark:text-gray-300 font-semibold">
                   Amount
                 </TableHead>
@@ -140,34 +159,45 @@ export default function EscrowPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredEscrows.map((escrow) => (
-                  <TableRow key={escrow.id} className="overflow-scroll border-b border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-gray-50 dark:hover:bg-slate-700/50">
-                    <TableCell className="font-mono text-sm text-gray-500 dark:text-gray-400">
-                      {escrow.id.slice(0, 8)}...
-                    </TableCell>
-                    <TableCell className="font-medium min-w-[200px] text-gray-900 dark:text-white">
-                      <div className="truncate" title={escrow.property}>
-                        {escrow.property}
-                      </div>
-                    </TableCell>
-                    <TableCell className="font-medium min-w-[120px] text-gray-900 dark:text-white">
-                      {formatCurrency(escrow.amount)}
-                    </TableCell>
-                    <TableCell className="min-w-[120px]">
-                      <EscrowStatusBadge status={escrow.status} />
-                    </TableCell>
-                    <TableCell className="text-right min-w-[100px]">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleViewEscrow(escrow.id)}
-                        className="whitespace-nowrap bg-white border-gray-300 dark:bg-slate-700 dark:border-slate-600 dark:text-slate-300"
-                      >
-                        View
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
+                filteredEscrows.map((escrow) => {
+                  const escrowId = (escrow as any).contractId ?? (escrow as any).id ?? "";
+                  const title =
+                    (escrow as any).title ??
+                    (escrow as any).metadata?.eventName ??
+                    escrowId;
+                  const amount = Number((escrow as any).balance ?? (escrow as any).amount ?? 0);
+                  const status: string =
+                    (escrow as any).status ?? "unknown";
+
+                  return (
+                    <TableRow key={escrowId} className="overflow-scroll border-b border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-gray-50 dark:hover:bg-slate-700/50">
+                      <TableCell className="font-mono text-sm text-gray-500 dark:text-gray-400">
+                        {escrowId.slice(0, 8)}...
+                      </TableCell>
+                      <TableCell className="font-medium min-w-[200px] text-gray-900 dark:text-white">
+                        <div className="truncate" title={title}>
+                          {title}
+                        </div>
+                      </TableCell>
+                      <TableCell className="font-medium min-w-[120px] text-gray-900 dark:text-white">
+                        {formatCurrency(amount)}
+                      </TableCell>
+                      <TableCell className="min-w-[120px]">
+                        <EscrowStatusBadge status={status as any} />
+                      </TableCell>
+                      <TableCell className="text-right min-w-[100px]">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleViewEscrow(escrowId)}
+                          className="whitespace-nowrap bg-white border-gray-300 dark:bg-slate-700 dark:border-slate-600 dark:text-slate-300"
+                        >
+                          View
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
               )}
             </TableBody>
           </Table>

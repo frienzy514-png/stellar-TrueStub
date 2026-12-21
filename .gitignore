@@ -27,6 +27,10 @@ yarn-error.log*
 !.env.example
 !apps/backend/.env.example
 
-
 # rust / soroban contracts build output
 **/target/
+
+# test artefacts
+**/__snapshots__/
+**/coverage/
+*.snap
