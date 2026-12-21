@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { assessListingRisk } from "../services/listing-fraud.service";
 import { listingAlertService } from "../services/listing-alert.service";
-import { registerRoute } from "../openapi/registry";
+import { registerRoute } from "../lib/openapi";
 import { requireAuthForWrites } from "../middleware/auth";
 import { z as zod } from "zod";
 import { HasuraService } from "../services/hasura.service";
@@ -97,12 +97,15 @@ registerRoute({
   summary: "Assess fraud risk for a listing",
   description:
     "Evaluates a candidate listing against existing listings and returns a fraud risk assessment. Requires a Bearer JWT for write methods.",
-  auth: "bearer",
-  request: { body: riskCheckSchema },
+  security: [{ firebaseAuth: [] }],
+  requestBody: {
+    required: true,
+    content: { "application/json": { schema: riskCheckSchema } },
+  },
   responses: {
-    200: { description: "Risk assessment result", schema: riskAssessmentSchema },
-    400: { description: "Invalid listing risk-check payload", schema: errorResponseSchema },
-    401: { description: "Missing or invalid Bearer JWT", schema: errorResponseSchema },
+    200: { description: "Risk assessment result", content: { "application/json": { schema: riskAssessmentSchema } } },
+    400: { description: "Invalid listing risk-check payload", content: { "application/json": { schema: errorResponseSchema } } },
+    401: { description: "Missing or invalid Bearer JWT", content: { "application/json": { schema: errorResponseSchema } } },
   },
 });
 
@@ -139,12 +142,15 @@ registerRoute({
   summary: "Create a listing and notify matching saved searches",
   description:
     "Creates a listing and notifies owners of matching saved searches. Requires a Bearer JWT.",
-  auth: "bearer",
-  request: { body: createListingSchema },
+  security: [{ firebaseAuth: [] }],
+  requestBody: {
+    required: true,
+    content: { "application/json": { schema: createListingSchema } },
+  },
   responses: {
-    201: { description: "Listing created", schema: createListingResponseSchema },
-    400: { description: "Invalid listing payload", schema: errorResponseSchema },
-    401: { description: "Missing or invalid Bearer JWT", schema: errorResponseSchema },
+    201: { description: "Listing created", content: { "application/json": { schema: createListingResponseSchema } } },
+    400: { description: "Invalid listing payload", content: { "application/json": { schema: errorResponseSchema } } },
+    401: { description: "Missing or invalid Bearer JWT", content: { "application/json": { schema: errorResponseSchema } } },
   },
 });
 
@@ -186,15 +192,19 @@ registerRoute({
   summary: "Update a listing and notify watchers",
   description:
     "Updates a listing and notifies watchers. Rejected with 409 when an active or completed escrow locks the listing. Requires a Bearer JWT.",
-  auth: "bearer",
-  request: { params: z.object({ id: z.string() }), body: updateListingSchema },
+  security: [{ firebaseAuth: [] }],
+  requestBody: {
+    required: true,
+    content: { "application/json": { schema: updateListingSchema } },
+  },
+  parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
   responses: {
-    200: { description: "Listing updated", schema: updateListingResponseSchema },
-    400: { description: "Invalid listing update", schema: errorResponseSchema },
-    401: { description: "Missing or invalid Bearer JWT", schema: errorResponseSchema },
+    200: { description: "Listing updated", content: { "application/json": { schema: updateListingResponseSchema } } },
+    400: { description: "Invalid listing update", content: { "application/json": { schema: errorResponseSchema } } },
+    401: { description: "Missing or invalid Bearer JWT", content: { "application/json": { schema: errorResponseSchema } } },
     409: {
       description: "Listing has an active or completed escrow (LISTING_ESCROW_LOCKED)",
-      schema: errorResponseSchema,
+      content: { "application/json": { schema: errorResponseSchema } },
     },
   },
 });
@@ -246,13 +256,15 @@ registerRoute({
   summary: "Delete a listing when no escrow or dispute references it",
   description:
     "Deletes a listing and cleans up dependent documents. Requires a Bearer JWT; the authenticated user must own the listing.",
-  auth: "bearer",
-  request: { params: z.object({ id: z.coerce.number().int().positive() }) },
+  security: [{ firebaseAuth: [] }],
+  parameters: [
+    { name: "id", in: "path", required: true, schema: { type: "integer", minimum: 1 } },
+  ],
   responses: {
     204: { description: "Listing deleted" },
-    400: { description: "Invalid listing id", schema: errorResponseSchema },
-    401: { description: "Missing or invalid Bearer JWT", schema: errorResponseSchema },
-    404: { description: "Listing not found", schema: errorResponseSchema },
+    400: { description: "Invalid listing id", content: { "application/json": { schema: errorResponseSchema } } },
+    401: { description: "Missing or invalid Bearer JWT", content: { "application/json": { schema: errorResponseSchema } } },
+    404: { description: "Listing not found", content: { "application/json": { schema: errorResponseSchema } } },
   },
 });
 

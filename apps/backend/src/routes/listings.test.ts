@@ -9,7 +9,7 @@ jest.mock('../lib/firebase-admin', () => ({
   },
 }));
 
-jest.mock('../openapi/registry', () => ({
+jest.mock('../lib/openapi', () => ({
   registerRoute: jest.fn(),
 }));
 
