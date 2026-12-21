@@ -121,6 +121,14 @@ const statusConfig: Record<string, { className: string; icon: string; text: stri
   },
 };
 
+/** Neutral fallback used for unrecognised or empty static statuses. */
+const UNKNOWN_STATUS_CONFIG = {
+  className:
+    'bg-gray-100 text-gray-700 border-gray-200 dark:bg-gray-800 dark:text-gray-300',
+  icon: 'ℹ️',
+  text: 'Unknown',
+};
+
 /**
  * Unified escrow status badge component supporting both static and
  * polling modes (issue #368).
@@ -137,25 +145,29 @@ export function EscrowStatusBadge({
   // ── Static mode ──────────────────────────────────────────────────────────
   // When a `status` prop is provided, render immediately without polling.
   if (status !== undefined) {
-    const normalizedKey = status.toUpperCase().replace(/[_\s-]/g, '');
-    const config =
-      statusConfig[normalizedKey] ||
-      statusConfig[status.toUpperCase()] || {
-        className:
-          'bg-gray-100 text-gray-700 border-gray-200 dark:bg-gray-800 dark:text-gray-300',
-        icon: 'ℹ️',
-        text: status,
-      };
+    const trimmed = status.trim();
+    const normalizedKey = trimmed.toUpperCase().replace(/[_\s-]/g, '');
+    const isKnown = Object.prototype.hasOwnProperty.call(statusConfig, normalizedKey);
+    // Unknown statuses fall back to a neutral badge that shows the raw
+    // value; an empty/whitespace-only status is shown as "Unknown".
+    const config = isKnown
+      ? statusConfig[normalizedKey]
+      : { ...UNKNOWN_STATUS_CONFIG, text: trimmed || UNKNOWN_STATUS_CONFIG.text };
 
     return (
       <span
+        role="status"
+        aria-label={`Escrow status: ${config.text}`}
+        data-status={isKnown ? normalizedKey : 'UNKNOWN'}
         className={cn(
           'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium border',
           config.className,
           className,
         )}
       >
-        <span className="text-xs">{config.icon}</span>
+        <span className="text-xs" aria-hidden="true">
+          {config.icon}
+        </span>
         {config.text}
       </span>
     );

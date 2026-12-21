@@ -9,7 +9,8 @@ import { TicketPriceCalculator } from "./TicketPriceCalculator"
 import { SeatAvailabilityChecker } from "./SeatAvailabilityChecker"
 import { PurchaseButton } from "./PurchaseButton"
 import { TicketListingCardSkeleton } from "./TicketListingCardSkeleton"
-import { Users, Calendar } from "lucide-react"
+import { cn } from "@/lib/utils"
+import { Users, Calendar, Ban } from "lucide-react"
 
 interface TicketListingCardProps {
   listingId?: string
@@ -24,6 +25,15 @@ interface TicketListingCardProps {
   onBookingComplete?: (purchaseId: string) => void
   onBookingError?: (error: string) => void
   className?: string
+  /** Card heading. Defaults to "Book This Room". */
+  title?: string
+  /** Pre-selected date range (uncontrolled initial value). */
+  defaultDateRange?: DateRange
+  /** Pre-selected guest count (uncontrolled initial value). Defaults to 1. */
+  defaultGuestCount?: number
+  /** Marks the listing as sold out/unavailable: inputs and purchase are disabled. */
+  isSoldOut?: boolean
+  /** Renders a skeleton placeholder while listing data is loading. */
   isLoading?: boolean
 }
 
@@ -37,10 +47,14 @@ const TicketListingCard: React.FC<TicketListingCardProps> = ({
   onBookingComplete,
   onBookingError,
   className,
-  isLoading = false
+  title = "Book This Room",
+  defaultDateRange,
+  defaultGuestCount = 1,
+  isSoldOut = false,
+  isLoading = false,
 }) => {
-  const [dateRange, setDateRange] = React.useState<DateRange | undefined>()
-  const [guestCount, setGuestCount] = React.useState(1)
+  const [dateRange, setDateRange] = React.useState<DateRange | undefined>(defaultDateRange)
+  const [guestCount, setGuestCount] = React.useState(defaultGuestCount)
   const [isAvailable, setIsAvailable] = React.useState(false)
   const [totalPrice, setTotalPrice] = React.useState(0)
 
@@ -72,19 +86,34 @@ const TicketListingCard: React.FC<TicketListingCardProps> = ({
     onBookingError?.(error)
   }
 
+  const cardClassName = cn(
+    "w-full max-w-md sticky top-4 !rounded-3xl !shadow-none border-black/10",
+    className
+  )
+
   if (isLoading) {
     return <TicketListingCardSkeleton className={className} />
   }
 
   return (
-    <Card className={`w-full max-w-md sticky top-4 !rounded-3xl !shadow-none border-black/10 ${className}`}>
+    <Card className={cardClassName}>
       <CardHeader className="pb-4">
-        <CardTitle className="flex items-center space-x-2">
-          <span>Book This Room</span>
+        <CardTitle className="flex min-w-0 items-center gap-2">
+          <span className="min-w-0 break-words">{title}</span>
         </CardTitle>
       </CardHeader>
-      
+
       <CardContent className="space-y-6">
+        {isSoldOut && (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-2xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive"
+          >
+            <Ban className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Sold out — this listing is no longer available.</span>
+          </div>
+        )}
+
         <div className="space-y-2">
           <label className="text-sm font-medium flex items-center space-x-2">
             <Calendar strokeWidth={1} className="h-4 w-4" />
@@ -96,6 +125,7 @@ const TicketListingCard: React.FC<TicketListingCardProps> = ({
             placeholder="Select your dates"
             minNights={1}
             maxNights={30}
+            disabled={isSoldOut}
           />
         </div>
 
@@ -104,7 +134,11 @@ const TicketListingCard: React.FC<TicketListingCardProps> = ({
             <Users className="h-4 w-4" />
             <span>Guests</span>
           </label>
-          <Select value={guestCount.toString()} onValueChange={(value) => setGuestCount(parseInt(value))}>
+          <Select
+            value={guestCount.toString()}
+            onValueChange={(value) => setGuestCount(parseInt(value))}
+            disabled={isSoldOut}
+          >
             <SelectTrigger className="w-full h-12 rounded-3xl shadow-none border-black/10">
               <SelectValue />
             </SelectTrigger>
@@ -137,7 +171,8 @@ const TicketListingCard: React.FC<TicketListingCardProps> = ({
 
         <PurchaseButton
           dateRange={dateRange}
-          isAvailable={isAvailable}
+          isAvailable={isAvailable && !isSoldOut}
+          disabled={isSoldOut}
           totalPrice={totalPrice}
           listingStatus={listingStatus}
           eventDate={eventDate}
