@@ -50,7 +50,6 @@ import * as Sentry from "@sentry/node";
 import { refundService } from "../services/refund.service";
 import { changelogService } from "../services/changelog.service";
 import { AppError } from "../middleware/errorHandler";
-import { alertService } from "../services/alert.service";
 import { trackFinancialOperation } from "../lib/financial-operation-monitor";
 import { registerRoute } from "../lib/openapi";
 

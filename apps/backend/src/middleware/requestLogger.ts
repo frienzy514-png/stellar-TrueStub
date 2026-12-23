@@ -13,40 +13,16 @@
 import pinoHttp from "pino-http";
 import pino from "pino";
 import { randomUUID } from "crypto";
-import { AsyncLocalStorage } from "async_hooks";
 import type { Request, Response, NextFunction } from "express";
 import { logger } from "../lib/logger";
 import { Sentry } from "../lib/sentry";
+import {
+  correlationStorage,
+  getCorrelationId,
+  runWithCorrelationId,
+} from "../lib/correlation";
 
-/**
- * Request-scoped correlation context.
- *
- * Holds the `x-request-id` for the currently-executing request so that any
- * downstream service (refunds → Trustless Work dispute API → Hasura status
- * update → changelog) can read the same correlation ID without explicit
- * plumbing through every function signature.
- */
-export const correlationStorage = new AsyncLocalStorage<string>();
-
-/**
- * Read the correlation ID for the currently-executing request, if any.
- *
- * Returns `undefined` when called outside of a request scope (e.g. from a
- * background job or a unit test).
- */
-export function getCorrelationId(): string | undefined {
-  return correlationStorage.getStore();
-}
-
-/**
- * Run `fn` with `correlationId` bound as the active request context.
- *
- * Useful for background work that is triggered by a request but executes
- * outside of the Express middleware chain (e.g. queued jobs).
- */
-export function runWithCorrelationId<T>(correlationId: string, fn: () => T): T {
-  return correlationStorage.run(correlationId, fn);
-}
+export { correlationStorage, getCorrelationId, runWithCorrelationId };
 
 /**
  * Express middleware that binds the request's correlation ID into
@@ -150,18 +126,6 @@ export const requestLogger = pinoHttp({
     return `${req.method} ${req.url} — ${err.message}`;
   },
 });
-
-/**
- * Convenience middleware that mounts the request logger and immediately binds
- * the correlation ID into AsyncLocalStorage + Sentry for the whole request
- * lifecycle. Prefer this over mounting `requestLogger` and
- * `correlationContext` separately so the two can never drift apart.
- */
-export function requestLoggingMiddleware(): Array<
-  (req: Request, res: Response, next: NextFunction) => void
-> {
-  return [requestLogger, correlationContext];
-}
 
 /**
  * Convenience middleware that mounts the request logger and immediately binds
