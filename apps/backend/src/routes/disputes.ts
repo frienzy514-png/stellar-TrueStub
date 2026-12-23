@@ -37,7 +37,7 @@ import { AppError } from "../middleware/errorHandler";
 import { trackFinancialOperation } from "../lib/financial-operation-monitor";
 import { getRequestId } from "../middleware/requestLogger";
 import { requireAuth } from "../middleware/auth";
-import { registerOpenApiRoute } from "../lib/openapi";
+import { registerRoute } from "../lib/openapi";
 
 export const disputesRouter = Router();
 
@@ -94,7 +94,7 @@ const escrowIdParam = {
   schema: { type: "string" },
 } as const;
 
-registerOpenApiRoute({
+registerRoute({
   method: "post",
   path: "/api/disputes",
   summary: "Open a new dispute",
@@ -127,7 +127,7 @@ registerOpenApiRoute({
   },
 });
 
-registerOpenApiRoute({
+registerRoute({
   method: "get",
   path: "/api/disputes/escrow/{escrowId}",
   summary: "List disputes for an escrow",
@@ -151,7 +151,7 @@ registerOpenApiRoute({
   },
 });
 
-registerOpenApiRoute({
+registerRoute({
   method: "get",
   path: "/api/disputes/mine",
   summary: "Paginated dispute history for the authenticated caller",
@@ -191,7 +191,7 @@ registerOpenApiRoute({
   },
 });
 
-registerOpenApiRoute({
+registerRoute({
   method: "get",
   path: "/api/disputes/sla/breaches",
   summary: "List ESCALATED disputes past the SLA window",
@@ -229,7 +229,7 @@ registerOpenApiRoute({
   },
 });
 
-registerOpenApiRoute({
+registerRoute({
   method: "get",
   path: "/api/disputes/metrics",
   summary: "Aggregate dispute metrics",
@@ -257,7 +257,7 @@ registerOpenApiRoute({
   },
 });
 
-registerOpenApiRoute({
+registerRoute({
   method: "get",
   path: "/api/disputes/{disputeId}",
   summary: "Get dispute state",
@@ -271,7 +271,7 @@ registerOpenApiRoute({
   },
 });
 
-registerOpenApiRoute({
+registerRoute({
   method: "post",
   path: "/api/disputes/{disputeId}/escalate",
   summary: "Escalate a dispute (OPEN → ESCALATED)",
@@ -287,7 +287,7 @@ registerOpenApiRoute({
   },
 });
 
-registerOpenApiRoute({
+registerRoute({
   method: "post",
   path: "/api/disputes/{disputeId}/resolve",
   summary: "Resolve a dispute (OPEN|ESCALATED → RESOLVED)",
@@ -315,7 +315,7 @@ registerOpenApiRoute({
   },
 });
 
-registerOpenApiRoute({
+registerRoute({
   method: "post",
   path: "/api/disputes/{disputeId}/withdraw",
   summary: "Withdraw a dispute (OPEN|ESCALATED → WITHDRAWN)",
