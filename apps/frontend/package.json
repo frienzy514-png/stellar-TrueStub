@@ -91,7 +91,7 @@
   "devDependencies": {
     "@chromatic-com/storybook": "3.2.6",
     "@commitlint/cli": "^19.8.0",
-    "@commitlint/config-conventional": "^19.8.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "@eslint/eslintrc": "^3",
     "@firebase/rules-unit-testing": "^5.0.2",
     "@graphql-codegen/cli": "^8.0.0",
