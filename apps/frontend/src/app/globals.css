@@ -3,59 +3,72 @@
 @tailwind utilities;
 
 @layer base {
+  /* TrueStub tokens. Hex sources live in tailwind.config.ts (ink + stub). */
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --background: 220 16% 96%; /* ticket paper */
+    --foreground: 222 42% 13%; /* ink */
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 222 42% 13%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 0 0% 9%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 0 0% 96.1%;
-    --secondary-foreground: 0 0% 9%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 0 0% 96.1%;
-    --accent-foreground: 0 0% 9%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
+    --popover-foreground: 222 42% 13%;
+    --primary: 227 70% 46%; /* stub blue */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 223 19% 93%;
+    --secondary-foreground: 222 42% 13%;
+    --muted: 223 19% 93%;
+    --muted-foreground: 221 14% 42%;
+    --accent: 224 79% 96%;
+    --accent-foreground: 227 70% 36%;
+    --destructive: 3 65% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 222 18% 86%;
+    --input: 222 18% 82%;
+    --ring: 227 70% 46%;
+    --held: 35 95% 31%;
+    --held-foreground: 0 0% 100%;
+    --released: 157 82% 26%;
+    --released-foreground: 0 0% 100%;
+    --disputed: 3 65% 45%;
+    --disputed-foreground: 0 0% 100%;
+    --chart-1: 227 70% 46%;
+    --chart-2: 157 82% 30%;
+    --chart-3: 38 93% 41%;
+    --chart-4: 221 14% 59%;
+    --chart-5: 3 65% 48%;
     --radius: 0.5rem;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 0 0% 9%;
-    --secondary: 0 0% 14.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 0 0% 14.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 48%;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
+    --background: 224 44% 10%;
+    --foreground: 220 16% 96%;
+    --card: 223 38% 15%;
+    --card-foreground: 220 16% 96%;
+    --popover: 223 38% 15%;
+    --popover-foreground: 220 16% 96%;
+    --primary: 226 70% 66%;
+    --primary-foreground: 224 44% 10%;
+    --secondary: 223 27% 20%;
+    --secondary-foreground: 220 16% 96%;
+    --muted: 223 27% 20%;
+    --muted-foreground: 221 17% 72%;
+    --accent: 223 27% 22%;
+    --accent-foreground: 220 16% 96%;
+    --destructive: 3 72% 60%;
+    --destructive-foreground: 224 44% 10%;
+    --border: 223 27% 22%;
+    --input: 223 20% 30%;
+    --ring: 226 70% 66%;
+    --held: 40 90% 60%;
+    --held-foreground: 224 44% 10%;
+    --released: 157 55% 52%;
+    --released-foreground: 224 44% 10%;
+    --disputed: 3 80% 66%;
+    --disputed-foreground: 224 44% 10%;
+    --chart-1: 226 70% 66%;
+    --chart-2: 157 55% 52%;
+    --chart-3: 40 90% 60%;
+    --chart-4: 221 17% 72%;
+    --chart-5: 3 80% 66%;
   }
 
   * {
@@ -64,10 +77,61 @@
   }
 
   body {
-    /* Fallback only; layout.tsx applies Inter via next/font on <body>. */
-    font-family: Arial, Helvetica, sans-serif;
     background-color: hsl(var(--background));
     color: hsl(var(--foreground));
+    font-feature-settings: "ss01";
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Box-office headings: Archivo's condensed width. */
+  h1,
+  h2 {
+    font-stretch: 80%;
+    letter-spacing: -0.01em;
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* Condensed display face for headlines and the ticket itself. */
+  .font-display {
+    font-stretch: 68%;
+    font-weight: 800;
+    line-height: 0.95;
+    letter-spacing: -0.015em;
+  }
+
+  /* A ticket body with the two half-circle notches at the tear line.
+     --notch-y sets where the stub starts. */
+  .ticket-shape {
+    --notch: 14px;
+    --notch-y: 70%;
+    mask:
+      radial-gradient(circle var(--notch) at 0 var(--notch-y), #0000 98%, #000) left / 51% 100% no-repeat,
+      radial-gradient(circle var(--notch) at 100% var(--notch-y), #0000 98%, #000) right / 51% 100% no-repeat;
+  }
+
+  /* Dotted perforation used for the tear line. */
+  .perforation {
+    height: 2px;
+    background-image: radial-gradient(circle, currentColor 1px, transparent 1.5px);
+    background-size: 8px 2px;
+    background-repeat: repeat-x;
+    opacity: 0.45;
   }
 }
 

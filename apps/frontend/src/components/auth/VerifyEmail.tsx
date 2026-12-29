@@ -20,7 +20,7 @@ export default function VerifyEmail() {
 
       <div className="w-full max-w-sm space-y-6 text-center">
         <div className="flex justify-center">
-          <div className="bg-[#2857B8] p-3 rounded-full">
+          <div className="bg-primary p-3 rounded-full">
             <MailCheck className="h-10 w-10 text-white" />
           </div>
         </div>
@@ -43,7 +43,7 @@ export default function VerifyEmail() {
             ))}
         </div>
 
-        <Button className="w-full bg-[#2857B8] hover:bg-[#2857B8]/90">
+        <Button className="w-full bg-primary hover:bg-primary/90">
           {t("auth.resendCode")}
         </Button>
       </div>

@@ -16,6 +16,7 @@ export const SITE_URL = new URL(
       : "http://localhost:3000"),
 );
 
-// Brand colours taken from public/favicon.svg / public/img/logo.png.
-export const BRAND_THEME_COLOR = "#2563eb";
-export const BRAND_BACKGROUND_COLOR = "#ffffff";
+// Brand colours (see tailwind.config.ts: stub-600 and ink-50).
+export const BRAND_THEME_COLOR = "#2347C6";
+export const BRAND_BACKGROUND_COLOR = "#F4F5F7";
+export const BRAND_INK_COLOR = "#131B2E";

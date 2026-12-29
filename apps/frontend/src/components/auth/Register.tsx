@@ -318,7 +318,7 @@ export default function RegisterPage() {
 
             <Button
               type="submit"
-              className="w-full bg-[#2857B8] hover:bg-[#2857B8]/90"
+              className="w-full bg-primary hover:bg-primary/90"
               disabled={isLoading}
             >
               {isLoading ? t("auth.creatingAccount") : t("auth.signUpButton")}
@@ -338,7 +338,7 @@ export default function RegisterPage() {
 
           <div className="text-center text-sm">
             {t("auth.alreadyHaveAccount")}{" "}
-            <Link href="/login" className="text-[#2857B8] hover:underline">
+            <Link href="/login" className="text-primary hover:underline">
               {t("auth.signInLink")}
             </Link>
           </div>

@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import Illustration from "@/components/auth/ui/Illustration";
+import { BrandLogo } from "@/components/brand/BrandMark";
 import { useGlobalAuthenticationStore } from "@/core/store/data";
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
@@ -230,10 +230,7 @@ export default function LoginPage() {
       <div className="flex w-full flex-col items-center justify-center px-4 md:w-1/2">
         <div className="w-full max-w-sm space-y-6">
           <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2">
-              <Image src="/img/logo.png" alt="TrueStub" width={32} height={32} />
-              <h1 className="text-2xl font-bold">TrueStub</h1>
-            </div>
+            <BrandLogo />
             <div className="flex items-center space-x-2">
               <LanguageSwitcher />
               <ThemeToggle />
@@ -290,7 +287,7 @@ export default function LoginPage() {
 
               <Button
                 type="submit"
-                className="w-full bg-[#2857B8] hover:bg-[#2857B8]/90"
+                className="w-full bg-primary hover:bg-primary/90"
                 disabled={
                   isMfaLoading || (useRecoveryCode ? mfaCode.trim().length === 0 : mfaCode.length !== 6)
                 }
@@ -300,7 +297,7 @@ export default function LoginPage() {
 
               <button
                 type="button"
-                className="w-full text-center text-sm text-[#2857B8] hover:underline"
+                className="w-full text-center text-sm text-primary hover:underline"
                 onClick={() => {
                   setUseRecoveryCode((v) => !v);
                   setMfaCode("");
@@ -314,6 +311,7 @@ export default function LoginPage() {
             </form>
           ) : (
             <>
+              <h1 className="font-display text-4xl">{t("auth.loginTitle")}</h1>
               <form className="space-y-4" onSubmit={handleLogin}>
                 <div className="space-y-2">
                   <Label htmlFor="email">{t("auth.emailOrUsername")}</Label>
@@ -357,7 +355,7 @@ export default function LoginPage() {
                   </div>
                   <Link
                     href="/forgot-password"
-                    className="text-sm text-[#2857B8] hover:underline"
+                    className="text-sm text-primary hover:underline"
                   >
                     {t("auth.forgotPassword")}
                   </Link>
@@ -365,7 +363,7 @@ export default function LoginPage() {
 
                 <Button
                   type="submit"
-                  className="w-full bg-[#2857B8] hover:bg-[#2857B8]/90"
+                  className="w-full bg-primary hover:bg-primary/90"
                   disabled={isLoading}
                 >
                   {isLoading ? t("auth.signingIn") : t("auth.loginButton")}
@@ -388,7 +386,7 @@ export default function LoginPage() {
                   <Separator />
                 </div>
                 <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-white dark:bg-[#0a0a0a] px-2 text-muted-foreground dark:text-gray-400">
+                  <span className="bg-background px-2 text-muted-foreground">
                     {t("auth.or")}
                   </span>
                 </div>
@@ -407,7 +405,7 @@ export default function LoginPage() {
 
                 <Button
                   variant="outline"
-                  className="w-full bg-black text-white"
+                  className="w-full bg-foreground text-background hover:bg-foreground/90 hover:text-background"
                   onClick={handleConnect}
                 >
                   <Wallet className="mr-2 h-4 w-4" />
@@ -417,7 +415,7 @@ export default function LoginPage() {
 
               <div className="text-center text-sm">
                 {t("auth.dontHaveAccount")}{" "}
-                <Link href="/register" className="text-[#2857B8] hover:underline">
+                <Link href="/register" className="text-primary hover:underline">
                   {t("auth.registerHere")}
                 </Link>
               </div>

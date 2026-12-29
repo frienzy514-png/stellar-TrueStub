@@ -168,7 +168,7 @@ export function SideBar({
       aria-label="Dashboard navigation"
       id={variant === "drawer" ? "mobile-dashboard-navigation" : undefined}
       className={cn(
-        "fixed top-16 flex flex-col h-[calc(100vh-4rem)] bg-background border-r transition-all duration-300 z-40 dark:bg-gray-900 dark:border-gray-700",
+        "fixed top-16 flex flex-col h-[calc(100vh-4rem)] bg-card border-r border-border transition-all duration-300 z-40",
         variant === "drawer"
           ? cn(
               "left-0 w-64 md:hidden transform",
@@ -185,7 +185,7 @@ export function SideBar({
           }
         : {})}
     >
-      <div className="flex flex-1 flex-col items-start gap-4 py-4 px-2 lg:px-4">
+      <div className="flex flex-1 flex-col items-start gap-1 overflow-y-auto py-4 px-2 lg:px-3">
         {NAV_ITEMS.map((item) => {
           const isActive = isActiveRoute(pathname, item);
           const Icon = item.icon;
@@ -197,16 +197,16 @@ export function SideBar({
               onClick={onClose}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "flex items-center gap-3 p-2 rounded-lg transition-colors duration-200 w-full group relative dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white",
+                "flex items-center gap-3 px-2 py-2 rounded-md text-sm transition-colors duration-200 w-full group relative",
                 isActive
-                  ? "bg-primary/10 text-primary font-medium border-l-4 border-primary dark:bg-gray-800 dark:text-white"
-                  : "border-l-4 border-transparent hover:bg-accent",
+                  ? "bg-accent text-accent-foreground font-semibold"
+                  : "text-muted-foreground hover:bg-accent hover:text-foreground",
               )}
             >
               <Icon
                 className={cn(
-                  "w-6 h-6 shrink-0",
-                  isActive ? "text-primary" : "dark:text-gray-400",
+                  "w-5 h-5 shrink-0",
+                  isActive ? "text-primary" : "",
                 )}
               />
               <span className="md:hidden lg:block">{item.label}</span>
@@ -216,7 +216,7 @@ export function SideBar({
                 {item.label}
               </span>
               {item.badge && notificationCount > 0 && (
-                <div className="ml-auto shrink-0 bg-blue-500 text-white rounded-full min-w-[18px] h-4.5 flex items-center justify-center text-[10px] font-bold px-1 dark:bg-blue-600">
+                <div className="ml-auto shrink-0 bg-primary text-primary-foreground rounded-full min-w-[1.25rem] h-5 flex items-center justify-center text-xs font-bold tabular-nums px-1.5">
                   {notificationCount}
                 </div>
               )}

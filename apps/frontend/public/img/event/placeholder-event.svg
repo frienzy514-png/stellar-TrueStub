@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Event">
+  <!-- Original placeholder: a stage under two spotlights. Brand ink + stub blue. -->
+  <rect width="640" height="360" fill="#182035"/>
+  <path d="M150 0 L60 290 L250 290 Z" fill="#2347C6" opacity="0.35"/>
+  <path d="M490 0 L390 290 L580 290 Z" fill="#5F7DE3" opacity="0.28"/>
+  <circle cx="150" cy="0" r="14" fill="#DCE4FB"/>
+  <circle cx="490" cy="0" r="14" fill="#DCE4FB"/>
+  <rect x="0" y="290" width="640" height="70" fill="#0E1424"/>
+  <rect x="0" y="286" width="640" height="6" fill="#394156"/>
+  <g fill="#0E1424">
+    <circle cx="120" cy="300" r="22"/><circle cx="185" cy="306" r="20"/><circle cx="250" cy="298" r="23"/>
+    <circle cx="318" cy="304" r="21"/><circle cx="386" cy="299" r="23"/><circle cx="452" cy="305" r="20"/>
+    <circle cx="520" cy="300" r="22"/><circle cx="60" cy="306" r="20"/><circle cx="585" cy="304" r="21"/>
+  </g>
+</svg>
