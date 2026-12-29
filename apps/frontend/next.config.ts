@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs/config";
 
@@ -146,7 +148,24 @@ const securityHeaders = [
   },
 ];
 
+// GraphQL codegen writes src/graphql/generated/ from a live Hasura schema.
+// Without Hasura (fresh checkout, CI without secrets) fall back to a runtime
+// equivalent so the app still builds and runs; real codegen output wins
+// whenever it exists.
+const GRAPHQL_GENERATED_DIR = path.join(__dirname, "src/graphql/generated");
+const hasGeneratedGraphql = fs.existsSync(path.join(GRAPHQL_GENERATED_DIR, "index.ts"));
+
 const nextConfig: NextConfig = {
+  webpack(config) {
+    if (!hasGeneratedGraphql) {
+      config.resolve.alias = {
+        ...config.resolve.alias,
+        "@/graphql/generated": path.join(__dirname, "src/graphql/generated-fallback"),
+      };
+    }
+    return config;
+  },
+
   images: {
     /**
      * Remote image hosts that next/image is allowed to optimise.

@@ -13,11 +13,17 @@ import {
  * @description The Stellar Wallet Kit is used to sign transactions
  * @description The Stellar Wallet Kit is used to get the wallet address
  */
-export const kit: StellarWalletsKit = new StellarWalletsKit({
-  network: WalletNetwork.TESTNET,
-  selectedWalletId: FREIGHTER_ID,
-  modules: [new FreighterModule(), new AlbedoModule()],
-});
+// The kit touches `window` on construction; only build it in the browser
+// (same guard as auth/wallet/constants/wallet-kit.constant.ts). All callers
+// use it from client-side event handlers.
+export const kit: StellarWalletsKit =
+  typeof window !== "undefined"
+    ? new StellarWalletsKit({
+        network: WalletNetwork.TESTNET,
+        selectedWalletId: FREIGHTER_ID,
+        modules: [new FreighterModule(), new AlbedoModule()],
+      })
+    : (null as unknown as StellarWalletsKit);
 
 interface SignTransactionParams {
   unsignedTransaction: string;

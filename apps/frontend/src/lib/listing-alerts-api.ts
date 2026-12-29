@@ -39,6 +39,26 @@ export const registerWatch = (listing: { listingId: string; eventName: string; p
   send("POST", "/api/watchlist", listing);
 export const unregisterWatch = (listingId: string) =>
   send<void>("DELETE", `/api/watchlist/${encodeURIComponent(listingId)}`);
+/** A listing the signed-in user is watching (GET /api/watchlist). */
+export interface SavedListing {
+  id: string;
+  /** Price when it was saved, if the backend recorded one. */
+  price?: number;
+}
+
+/**
+ * The signed-in user's saved listings from the backend watchlist, or null
+ * when signed out or the backend can't be reached (callers keep local state).
+ */
+export async function fetchSavedListings(): Promise<SavedListing[] | null> {
+  try {
+    const watches = await send<Array<{ listingId: string; price?: number }>>("GET", "/api/watchlist");
+    return watches.map((watch) => ({ id: watch.listingId, price: watch.price }));
+  } catch {
+    return null;
+  }
+}
+
 export const notifyListingCreated = (listing: { id: string; eventName: string; price: number; status?: string }) =>
   send("POST", "/api/listings", listing);
 
