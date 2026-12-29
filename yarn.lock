@@ -4029,16 +4029,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-codegen/introspection@npm:^5.0.0":
-  version: 5.0.2
-  resolution: "@graphql-codegen/introspection@npm:5.0.2"
+"@graphql-codegen/introspection@npm:^7.0.0":
+  version: 7.0.0
+  resolution: "@graphql-codegen/introspection@npm:7.0.0"
   dependencies:
-    "@graphql-codegen/plugin-helpers": "npm:^6.3.0"
-    "@graphql-codegen/visitor-plugin-common": "npm:^6.3.0"
+    "@graphql-codegen/plugin-helpers": "npm:^8.0.0"
+    "@graphql-codegen/visitor-plugin-common": "npm:^8.0.0"
     tslib: "npm:^2.8.0"
   peerDependencies:
-    graphql: ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0 || ^14.0.0 || ^15.0.0 || ^16.0.0
-  checksum: 10c0/e1b2b41cb5eab0dd9e789aa22c7a43a2ddee2277c3fe2990f51a2e7442f785e46c30b1484c27cae9b49143334d7ab2437cffb31058637bd9feb2f0d8bf96accb
+    graphql: ^16.0.0 || ^17.0.0
+  checksum: 10c0/9d8f61c44a0c16b5a84ba3040bf7b832ad187cb8dbfc76c2dd771dbe3eb7c48a3f90cce04020a93f2f2eba89ea06bbe0207990ce058ffbf039e0b452416501aa
   languageName: node
   linkType: hard
 
@@ -12374,7 +12374,7 @@ __metadata:
     "@firebase/rules-unit-testing": "npm:^5.0.2"
     "@graphql-codegen/cli": "npm:^8.0.0"
     "@graphql-codegen/client-preset": "npm:^5.2.2"
-    "@graphql-codegen/introspection": "npm:^5.0.0"
+    "@graphql-codegen/introspection": "npm:^7.0.0"
     "@graphql-codegen/typescript": "npm:^7.0.1"
     "@graphql-codegen/typescript-operations": "npm:^7.0.4"
     "@graphql-codegen/typescript-react-apollo": "npm:^4.4.0"
