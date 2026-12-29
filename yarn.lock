@@ -12408,7 +12408,7 @@ __metadata:
     "@testing-library/jest-dom": "npm:^6.6.3"
     "@testing-library/react": "npm:^16.3.0"
     "@trustless-work/blocks": "npm:^1.2.3"
-    "@trustless-work/escrow": "npm:^2.0.8"
+    "@trustless-work/escrow": "npm:^3.0.5"
     "@types/jest": "npm:^30.0.0"
     "@types/js-cookie": "npm:^3.0.6"
     "@types/leaflet": "npm:^1.9.16"
@@ -12482,15 +12482,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@trustless-work/escrow@npm:^2.0.8":
-  version: 2.0.9
-  resolution: "@trustless-work/escrow@npm:2.0.9"
+"@trustless-work/escrow@npm:^3.0.5":
+  version: 3.0.5
+  resolution: "@trustless-work/escrow@npm:3.0.5"
   dependencies:
     axios: "npm:^1.9.0"
   peerDependencies:
     react: ">=18.0.0 <20.0.0"
     react-dom: ">=18.0.0 <20.0.0"
-  checksum: 10c0/234daa854747bdad2420d639a4399789e17659ff3fc199c23849eaedc2d105bebc8cf822d36c7e7ad19aa9510817d9034212439ca6c9bddf23c8d493b17b517b
+  checksum: 10c0/b3eedb58a22fcfed17f1473fa60a7e53bda19d10b8a477b1900d890c529ec21944844e86de943257cc2e4f1f65ad154c25980d638d6cb55f9f30edc377a39fa2
   languageName: node
   linkType: hard
 
