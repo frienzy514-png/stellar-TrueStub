@@ -4,6 +4,7 @@ members = ["contracts/hello-world", "contracts/escrow"]
 
 [workspace.package]
 edition = "2021"
+license = "MIT"
 # MSRV of soroban-sdk 29.0.1. Keep in sync with rust-toolchain.toml.
 rust-version = "1.91.0"
 

@@ -79,7 +79,7 @@ const Layout = ({ children }: { children: ReactNode }) => {
     return (
       <div className="flex h-screen items-center justify-center">
         {/* biome-ignore lint/style/useSelfClosingElements: <explanation> */}
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500"></div>
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
       </div>
     );
   }
@@ -96,7 +96,7 @@ const Layout = ({ children }: { children: ReactNode }) => {
   }
 
   return (
-    <div className="flex h-full bg-gray-100 min-h-screen dark:bg-gray-950">
+    <div className="flex h-full min-h-screen bg-background">
       <Header
         onMenuClick={() => setIsSidebarOpen(true)}
         isMenuOpen={isSidebarOpen}

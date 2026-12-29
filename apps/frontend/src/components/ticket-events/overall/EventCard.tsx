@@ -75,7 +75,7 @@ export default function EventCard({ event, onToggleFavorite }: EventCardProps) {
       <CardFooter className="p-4 pt-0 flex justify-between items-center">
         <div>
           <span className="font-bold text-lg">${event.price.toFixed(2)}</span>
-          <span className="text-sm text-gray-500">/night</span>
+          <span className="ml-1 text-sm text-gray-500">per ticket</span>
         </div>
       </CardFooter>
     </Card>

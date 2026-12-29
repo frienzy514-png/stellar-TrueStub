@@ -109,7 +109,7 @@ export default function NewPassword({ oobCode }: NewPasswordProps) {
                 <AlertDescription>{message}</AlertDescription>
               </Alert>
               <div className="text-center text-sm">
-                <Link href="/login" className="text-[#2857B8] hover:underline">
+                <Link href="/login" className="text-primary hover:underline">
                   Go to Login
                 </Link>
               </div>
@@ -151,7 +151,7 @@ export default function NewPassword({ oobCode }: NewPasswordProps) {
 
               <Button
                 type="submit"
-                className="w-full bg-[#2857B8] hover:bg-[#2857B8]/90"
+                className="w-full bg-primary hover:bg-primary/90"
                 disabled={status === "loading"}
               >
                 {status === "loading" ? (
@@ -165,7 +165,7 @@ export default function NewPassword({ oobCode }: NewPasswordProps) {
               </Button>
 
               <div className="text-center text-sm">
-                <Link href="/login" className="text-[#2857B8] hover:underline">
+                <Link href="/login" className="text-primary hover:underline">
                   Back to Login
                 </Link>
               </div>

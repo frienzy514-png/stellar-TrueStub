@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Archivo } from "next/font/google";
 import { TrustlessWorkProvider } from "@/providers/TrustlessWorkProvider";
 import { Toaster } from "@/components/ui/sonner"
 
@@ -15,7 +15,14 @@ import {
   SITE_URL,
 } from "@/lib/metadata/site";
 
-const inter = Inter({ subsets: ["latin"] });
+// Archivo carries the whole identity: normal width for UI text, its
+// condensed width (font-stretch) for box-office style headlines.
+const archivo = Archivo({
+  subsets: ["latin"],
+  axes: ["wdth"],
+  variable: "--font-archivo",
+  display: "swap",
+});
 
 // Icons come from the App Router file conventions (favicon.ico, icon.tsx,
 // apple-icon.tsx) and the manifest from manifest.ts — Issues #170, #171.
@@ -55,8 +62,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className={inter.className}>
+    <html lang="en" className={archivo.variable} suppressHydrationWarning>
+      <body className="font-sans">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
           <ClientProviders>
             <TrustlessWorkProvider>

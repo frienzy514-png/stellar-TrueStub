@@ -307,9 +307,16 @@ export default function FullscreenImageViewer({
               >
                 <Image
                   src={src}
-                  alt={`""`}
+                  alt=""
                   width={120}
                   height={80}
-                  className="w-full h-full obje
-
-/* … truncated 128 chars — edit only what you need near the top … */
+                  className="w-full h-full object-cover"
+                />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

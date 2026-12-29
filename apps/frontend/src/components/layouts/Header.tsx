@@ -1,8 +1,8 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
-import { Bell, Menu } from "lucide-react";
+import { Bell, Menu, UserRound } from "lucide-react";
+import { BrandLogo } from "@/components/brand/BrandMark";
 import { Button } from "@/components/ui/button";
 import { SearchHeader } from "@/components/layouts/SearchHeader";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
@@ -19,7 +19,7 @@ export const Header = ({ onMenuClick, isMenuOpen = false }: HeaderProps) => {
   const { t } = useTranslation();
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 z-50 bg-white shadow-sm dark:border-b dark:border-gray-800 dark:bg-gray-900">
+      <header className="fixed top-0 left-0 right-0 z-50 border-b border-border bg-card">
         <div className="max-w-7xl mx-auto px-4">
           <div className="flex h-16 items-center gap-3 sm:gap-4">
             <div className="flex min-w-0 items-center gap-2">
@@ -37,51 +37,34 @@ export const Header = ({ onMenuClick, isMenuOpen = false }: HeaderProps) => {
                 </span>
               </Button>
 
-              <Link href="/" className="flex min-w-0 shrink-0 items-center gap-2">
-                <Image
-                  src="/img/logo.png"
-                  alt="TrueStub Logo"
-                  width={40}
-                  height={40}
-                  priority
-                  className="h-9 w-9 shrink-0 object-contain"
-                />
-                <span className="hidden truncate text-xl font-semibold text-gray-800 dark:text-white sm:block">
-                  TrueStub
-                </span>
-              </Link>
+              <BrandLogo className="shrink-0 [&_span]:hidden sm:[&_span]:inline" />
             </div>
 
             <div className="min-w-0 flex-1 max-w-2xl">
               <SearchHeader />
             </div>
 
-            {/* Right: language | theme | bell | name | avatar */}
+            {/* Right: language, theme, notifications, account */}
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <LanguageSwitcher />
               <ThemeToggle />
 
               <button
                 type="button"
-                className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                className="rounded-md p-2 transition-colors hover:bg-accent"
                 aria-label={t("header.notifications")}
               >
-                <Bell className="w-5 h-5 text-gray-600 dark:text-gray-300" />
+                <Bell className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
               </button>
 
-              <button
-                type="button"
-                className="flex items-center gap-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full px-2 py-1 transition-colors"
+              <Link
+                href="/dashboard/profile"
+                className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
               >
-                <span className="hidden md:block text-sm font-medium text-gray-700 dark:text-gray-200">
-                  Randall Valenciano
-                </span>
-                <div className="w-8 h-8 rounded-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center shrink-0">
-                  <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">
-                    RV
-                  </span>
-                </div>
-              </button>
+                <UserRound className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+                <span className="hidden md:inline">Account</span>
+                <span className="sr-only md:hidden">Account</span>
+              </Link>
             </div>
           </div>
         </div>

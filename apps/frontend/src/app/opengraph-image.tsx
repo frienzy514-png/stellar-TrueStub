@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
-import { SITE_DESCRIPTION, SITE_NAME } from "@/lib/metadata/site";
+import { BRAND_INK_COLOR, SITE_DESCRIPTION, SITE_NAME } from "@/lib/metadata/site";
 
 // Default Open Graph / Twitter card image — Issue #173
 //
@@ -26,17 +26,17 @@ export default async function OpenGraphImage() {
           alignItems: "center",
           padding: "0 96px",
           gap: 56,
-          background: "linear-gradient(135deg, #2563eb 0%, #4f46e5 50%, #7c3aed 100%)",
+          background: BRAND_INK_COLOR,
           color: "#ffffff",
         }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={logoSrc} width={280} height={280} alt="" />
         <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-          <div style={{ fontSize: 96, fontWeight: 700, letterSpacing: -2 }}>
+          <div style={{ fontSize: 104, fontWeight: 800, letterSpacing: -3 }}>
             {SITE_NAME}
           </div>
-          <div style={{ fontSize: 36, lineHeight: 1.3, maxWidth: 640, opacity: 0.9 }}>
+          <div style={{ fontSize: 36, lineHeight: 1.3, maxWidth: 640, color: "#B4BBCA" }}>
             {SITE_DESCRIPTION}
           </div>
         </div>

@@ -1,8 +1,7 @@
 import { create } from "zustand";
 import { devtools, persist } from "zustand/middleware";
 import { STUB_EVENTS } from "@/lib/mockData/events";
-import { registerWatch, unregisterWatch } from "@/lib/listing-alerts-api";
-import { fetchSavedListings } from "@/graphql/queries/savedListings";
+import { fetchSavedListings, registerWatch, unregisterWatch } from "@/lib/listing-alerts-api";
 
 interface FavoritesGlobalStore {
   /** IDs of ticket listings the user has saved to watch. */
@@ -78,7 +77,9 @@ export const useFavoritesStore = create<FavoritesGlobalStore>()(
             () => ({
               savedListingIds: saved.map((listing) => listing.id),
               savedPrices: Object.fromEntries(
-                saved.map((listing) => [listing.id, listing.price]),
+                saved
+                  .filter((listing) => typeof listing.price === "number")
+                  .map((listing) => [listing.id, listing.price as number]),
               ),
               hydrated: true,
             }),

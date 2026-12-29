@@ -5,7 +5,7 @@ export default function InvalidResetToken() {
   return (
     <div className="relative z-10 w-full max-w-sm space-y-6 text-center">
       <div className="flex justify-center">
-        <div className="bg-[#2857B8] p-3 rounded-full">
+        <div className="bg-primary p-3 rounded-full">
           <KeyRound className="h-10 w-10 text-white" />
         </div>
       </div>
@@ -15,7 +15,7 @@ export default function InvalidResetToken() {
       </p>
       <Link
         href="/forgot-password"
-        className="text-[#2857B8] hover:underline block"
+        className="text-primary hover:underline block"
       >
         Request a new reset link
       </Link>
